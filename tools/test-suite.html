@@ -4,9 +4,14 @@
     <meta charset="UTF-8">
     <title>Quacky Races Simulator - WebGL Asset Verification</title>
     <link rel="shortcut icon" href="../images/icons/favicon.ico">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+        }
+    }
+    </script>
     <style>
         body { font-family: monospace; background: #07192b; color: #eef6ff; padding: 20px; }
         h1 { color: #ffd426; }
@@ -23,7 +28,11 @@
     <div id="log"></div>
     <div id="summary">Running tests...</div>
 
-    <script>
+    <script type="module">
+        import * as THREE from 'three';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
         const logEl = document.getElementById('log');
         const summaryEl = document.getElementById('summary');
         let passCount = 0;
@@ -49,9 +58,9 @@
             }
         }
 
-        const loader = new THREE.GLTFLoader();
-        const dracoLoader = new THREE.DRACOLoader();
-        dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+        const loader = new GLTFLoader();
+        const dracoLoader = new DRACOLoader();
+        dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/libs/draco/gltf/');
         loader.setDRACOLoader(dracoLoader);
 
         const MODELS = [
@@ -71,11 +80,24 @@
             '../images/textures/roof-slate.jpg',
             '../images/textures/cotswold-stone.jpg',
             '../images/textures/timber-bank.jpg',
-            '../images/textures/meadow-grass.jpg'
+            '../images/textures/meadow-grass.jpg',
+            '../images/textures/cliff-strata.jpg',
+            '../images/textures/meadow-checkered.jpg',
+            '../images/textures/cobble-towpath.jpg',
+            '../images/textures/plaster-render.jpg',
+            '../images/textures/british-brick-normal.jpg',
+            '../images/textures/roof-terracotta-normal.jpg',
+            '../images/textures/roof-slate-normal.jpg',
+            '../images/textures/cotswold-stone-normal.jpg',
+            '../images/textures/timber-bank-normal.jpg',
+            '../images/textures/cliff-strata-normal.jpg',
+            '../images/textures/cobble-towpath-normal.jpg',
+            '../images/textures/plaster-render-normal.jpg'
         ];
 
         async function runTests() {
-            log('Starting Quacky Races GLB & Texture Verification...', 'info');
+            log('Starting Quacky Races GLB & Texture Verification (Three.js r' + THREE.REVISION + ')...', 'info');
+            assert(THREE.REVISION === '180', 'Three.js revision is r180', `Unexpected Three.js revision: ${THREE.REVISION}`);
 
             for (const m of MODELS) {
                 log(`\nTesting Racer #${m.id + 1}: ${m.name} (${m.file})...`, 'info');
@@ -116,7 +138,7 @@
                 }
             }
 
-            log('\nTesting Nano Banana Seamless Village Textures...', 'info');
+            log('\nTesting Nano Banana Seamless Village Textures & Normal Maps...', 'info');
             const texLoader = new THREE.TextureLoader();
             for (const tUrl of TEXTURES) {
                 try {
@@ -139,7 +161,11 @@
             window.__TEST_RESULTS__ = { complete: true, passCount, failCount, passed };
         }
 
-        window.addEventListener('DOMContentLoaded', runTests);
+        if (document.readyState === 'loading') {
+            window.addEventListener('DOMContentLoaded', runTests);
+        } else {
+            runTests();
+        }
     </script>
 </body>
 </html>

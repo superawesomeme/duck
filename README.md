@@ -2,19 +2,21 @@
 
 **Version 2.0 – British River Regatta Edition**
 
-Developed for Picket Piece Social Club, **Quacky Races** is a real-time 3D WebGL British village river duck racing simulation powered by Three.js (r128). Features include eight stylised 3D racing ducks, custom GLSL faceted river water with shoreline foam & caustics, Nano Banana PBR textures across five British cottage archetypes, Cotswold stone arch bridges, festival bunting, river reeds, lily pad clusters, swooping British pigeons, live telemetry tracking, and dual-screen tote betting.
+Developed for Picket Piece Social Club, **Quacky Races** is a real-time 3D WebGL 2 British village river duck racing simulation powered by Three.js (`r180`, ESM + `AgXToneMapping`). Features include eight stylised 3D racing ducks, custom GLSL faceted river water with shoreline foam & current streaks, Nano Banana PBR diffuse & tangent-space normal maps across five scaled British house archetypes, Cotswold stone arch bridges, stratified sandstone cliff terraces with overhanging grass lips and animated waterfalls, festival bunting, river reeds, lily pad clusters, swooping British pigeons, live telemetry tracking, and dual-screen tote betting.
 
 ---
 
 ## Key Features & Assets
 
 * **8 Racing Duck Models (`models/*-duck.glb`)**: Red, Orange, Yellow, Green, Blue, Purple, Grey, and White Draco-compressed WebP PBR duck racers with glossy goggles and checkered racing gear, floating buoyantly with trailing V-wake foam and ripples.
-* **Custom WebGL Shaders (`river-world.js`)**:
-  * **Faceted Low-Poly River Water Shader**: Vertex wave displacement with `dFdx`/`dFdy` faceted normals, shallow-to-deep turquoise gradient, downstream caustics, Fresnel sky reflection, sunlit glints, and animated bank shoreline foam.
+* **Modern WebGL 2 Engine (`index.html`, `script.js`, `river-world.js`)**:
+  * **Three.js `r180` + AgX Daylight Grading**: ESM importmap with `SRGBColorSpace` output, `AgXToneMapping`, and expanded valley shadow frustum.
+  * **Faceted Low-Poly River & Waterfall Shaders**: Vertex wave displacement with faceted normals, shallow-to-deep turquoise gradient, downstream current streaks, Fresnel sky reflection, sunlit glints, animated shoreline foam, and four animated terraced cliff waterfalls.
   * **Sky Dome Shader & PMREM IBL**: Smooth sky gradient with sun disc & Mie halo plus runtime PMREM environment map for glossy reflection on duck goggles and water.
-* **British Village & Layered Low-Poly Countryside**:
-  * **5 British Cottage Archetypes**: Terracotta brick cottages, buttercup-yellow dormer cottages, sage-green bay houses, two-tone brick/render cross-gable houses, and teal village cottages textured with 512×512 seamless tiles under `images/textures/`.
-  * **Cotswold Stone Arch Bridges**: 3 arched bridges spanning the river (`z = 1150, 2550, 4420`) with high clearance and automatic camera bridge avoidance.
+* **Scaled British Village & Terraced Countryside**:
+  * **5 Architectural House Archetypes (48–56m)**: Grand brick terrace rows, cream-over-brick cross-gable houses with iron railings, detached brick homes with dormers & garages, buttercup dormer cottages, and slate/sage houses textured with 512×512 seamless maps and tangent-space normal maps (`images/textures/`), crisp sash windows, and panelled doors.
+  * **Tactile Towpaths, Big Sidings & Multi-Lobe Trees**: Cobble/gravel promenades, 10.2m trackside sponsor hoardings, 21m bunting poles, 52–92m merged multi-lobe oaks & conifers, checkered mowed lawns, golden stratified cliffs with overhanging grass lips, hilltop watchtowers, and a grand church spire.
+  * **Cotswold Stone Arch Bridges**: 3 normal-mapped arched bridges spanning the river (`z = 1150, 2550, 4420`) with heritage bridge lamps and automatic camera clearance.
   * **8 Unique River Courses (`tracks.js`)**: Smooth C2-continuous meandering river courses from *Picket Piece Paddle* to *Picket Piece Quack Cup*.
 * **River Hazards & Wildlife**:
   * **Lily Pad Clusters**: Notched pads with lotus blossoms floating on the waves; slow ducks (`70%`) with dip animation and water splashes.

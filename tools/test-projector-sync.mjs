@@ -167,7 +167,13 @@ async function runDualScreenTest() {
         });
         await adminPage.send('Page.navigate', { url: `http://localhost:${PORT}/admin.html` });
 
-        await delay(2500);
+        for (let i = 0; i < 40; i++) {
+            const projReady = await projectorPage.evaluate('typeof isSceneInitialized !== "undefined" && isSceneInitialized').catch(() => false);
+            const admReady = await adminPage.evaluate('typeof loadSessionData === "function" && !!document.getElementById("main-action-btn")').catch(() => false);
+            if (projReady && admReady) break;
+            await delay(250);
+        }
+        await delay(400);
         await adminPage.evaluate(`window.alert = () => {}; window.confirm = () => true;`);
         await projectorPage.evaluate(`window.alert = () => {}; window.confirm = () => true;`);
 

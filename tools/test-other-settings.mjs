@@ -160,11 +160,18 @@ async function runOtherSettingsTest() {
         await adminPage.send('Page.enable');
         await adminPage.send('Page.navigate', { url: `http://localhost:${PORT}/admin.html` });
 
+        // Wait for async Three.js r180 ESM bootstrap & BroadcastChannel on projectorPage
+        for (let i = 0; i < 40; i++) {
+            const projReady = await projectorPage.evaluate('typeof isSceneInitialized !== "undefined" && isSceneInitialized').catch(() => false);
+            const admReady = await adminPage.evaluate('typeof loadSessionData === "function" && !!document.getElementById("projector-status-text")').catch(() => false);
+            if (projReady && admReady) break;
+            await delay(250);
+        }
+        await delay(400);
+
         // Auto-dismiss dialogs
         await adminPage.evaluate(`window.alert = () => {}; window.confirm = () => true;`);
         await projectorPage.evaluate(`window.alert = () => {}; window.confirm = () => true;`);
-
-        await delay(2500);
 
         console.log('\n--- 1. Testing Navigation Tabs (LIVE TOTE, MANAGE RACES, TOTE SETTINGS, OTHER SETTINGS) ---');
         const navTabs = await adminPage.evaluate(`

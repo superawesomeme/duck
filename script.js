@@ -308,7 +308,7 @@ function applySimulationSettings(customSettings) {
         gameSpeed = s.simulationSpeed;
     }
     if (isSceneInitialized && raceState === RACE_STATE.READY && typeof generateTrackHazards === 'function') {
-        generateTrackHazards();
+        generateTrackHazards(s);
     }
 }
 
@@ -608,47 +608,47 @@ function loadAboutInfo() {
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
 
-const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.5, 2800);
+const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.5, 3600);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.outputEncoding = THREE.sRGBEncoding;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.92;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.02;
 container.appendChild(renderer.domElement);
 
 const SKY_COLOR = 0xaedfff;
 const FOG_COLOR = SKY_COLOR;
 scene.background = new THREE.Color(SKY_COLOR);
 renderer.setClearColor(SKY_COLOR, 1);
-scene.fog = new THREE.Fog(FOG_COLOR, 550, 2550);
+scene.fog = new THREE.Fog(FOG_COLOR, 680, 3100);
 
-// Crisp British Summer Daylight Rig (balanced without overexposure)
-const ambientLight = new THREE.AmbientLight(0xdff2ff, 0.16);
+// Crisp British Summer Daylight Rig (Three.js r180 physical light scale + AgX grading)
+const ambientLight = new THREE.AmbientLight(0xdff2ff, 0.52);
 scene.add(ambientLight);
 
-const hemiLight = new THREE.HemisphereLight(0x88d4ff, 0x3f7529, 0.56);
+const hemiLight = new THREE.HemisphereLight(0x8ad6ff, 0x467f2e, 1.45);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff1cc, 1.18);
-sunLight.position.set(75, 130, 65);
+const sunLight = new THREE.DirectionalLight(0xfff1cc, 2.95);
+sunLight.position.set(135, 210, 115);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.width = 2048;
 sunLight.shadow.mapSize.height = 2048;
-sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 360;
-sunLight.shadow.camera.left = -150;
-sunLight.shadow.camera.right = 150;
-sunLight.shadow.camera.top = 150;
-sunLight.shadow.camera.bottom = -150;
-sunLight.shadow.bias = -0.0003;
-sunLight.shadow.normalBias = 0.05;
+sunLight.shadow.camera.near = 20;
+sunLight.shadow.camera.far = 620;
+sunLight.shadow.camera.left = -260;
+sunLight.shadow.camera.right = 260;
+sunLight.shadow.camera.top = 260;
+sunLight.shadow.camera.bottom = -260;
+sunLight.shadow.bias = -0.0004;
+sunLight.shadow.normalBias = 0.08;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
-const fillLight = new THREE.DirectionalLight(0xaad8ff, 0.22);
+const fillLight = new THREE.DirectionalLight(0xaad8ff, 0.68);
 fillLight.position.set(-70, 50, -40);
 scene.add(fillLight);
 scene.add(fillLight.target);
@@ -715,10 +715,19 @@ isSceneInitialized = true;
 // Build initial sunlit British river village immediately so the start screen backdrop is alive!
 rebuildTrackLandscape();
 
+if (typeof broadcastChannel !== 'undefined') {
+    broadcastChannel.postMessage({
+        type: 'PROJECTOR_STATUS',
+        ready: Boolean(typeof DuckModelManager !== 'undefined' && DuckModelManager.ready),
+        raceState: raceState,
+        currentRaceIndex: currentRaceIndex
+    });
+}
+
 // ============================================
 // RIVER HAZARDS (LILY PADS & RIVER REEDS)
 // ============================================
-function generateTrackHazards() {
+function generateTrackHazards(customSettings) {
     if (!isSceneInitialized || !hazardsGroup) return;
     hazardsGroup.clear();
     activeHazards = [];
@@ -727,7 +736,7 @@ function generateTrackHazards() {
     if (!RiverWorld || (!RiverWorld.lilyPadTemplate && !RiverWorld.reedTemplate)) return;
 
     const session = (typeof loadSessionData === 'function') ? loadSessionData() : null;
-    const density = session?.settings?.hazardDensity || (typeof loadPersistentOtherSettings === 'function' ? loadPersistentOtherSettings().hazardDensity : 'normal');
+    const density = customSettings?.hazardDensity || session?.settings?.hazardDensity || (typeof loadPersistentOtherSettings === 'function' ? loadPersistentOtherSettings().hazardDensity : 'normal');
 
     if (density === 'disabled') return;
 
@@ -1090,7 +1099,7 @@ if (typeof window !== 'undefined') {
 // ============================================
 const loader = new THREE.GLTFLoader();
 const dracoLoader = new THREE.DRACOLoader();
-dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/libs/draco/gltf/');
 if (typeof dracoLoader.setWorkerLimit === 'function') {
     dracoLoader.setWorkerLimit(4);
 }
@@ -1153,7 +1162,7 @@ var DuckModelManager = {
                             child.castShadow = false; // Contact shadow disc handles water shadow efficiently
                             child.receiveShadow = true;
                             if (child.material) {
-                                child.material.envMapIntensity = 1.15;
+                                child.material.envMapIntensity = 0.78;
                                 if (!child.material.roughnessMap) {
                                     child.material.roughness = 0.35;
                                 }
@@ -1446,7 +1455,7 @@ class Duck {
         ctx.fillText(`${this.id + 1}`, 104, h / 2 + 1);
 
         const tex = new THREE.CanvasTexture(cvs);
-        tex.encoding = THREE.sRGBEncoding;
+        tex.colorSpace = THREE.SRGBColorSpace;
         const sprite = new THREE.Sprite(
             new THREE.SpriteMaterial({
                 map: tex,
@@ -2259,11 +2268,11 @@ function updateCamera(time, delta, leadRacer) {
     const bounds = getRacerBounds();
 
     // Track sun shadow frustum and fill lights along with the duck pack
-    sunLight.position.set(bounds.centerX + 75, 130, bounds.centerZ + 65);
+    sunLight.position.set(bounds.centerX + 135, 210, bounds.centerZ + 115);
     sunLight.target.position.set(bounds.centerX, 0, bounds.centerZ);
     sunLight.target.updateMatrixWorld();
 
-    fillLight.position.set(bounds.centerX - 70, 50, bounds.centerZ - 40);
+    fillLight.position.set(bounds.centerX - 70, 50, -40 + bounds.centerZ);
     fillLight.target.position.set(bounds.centerX, 3.5, bounds.centerZ);
     fillLight.target.updateMatrixWorld();
 
@@ -2361,12 +2370,19 @@ function updateCamera(time, delta, leadRacer) {
                 look.copy(lookPoint);
             } else {
                 const lookPoint = new THREE.Vector3(bounds.centerX - 2.0 * R.x, 4.0, bounds.centerZ - 2.0 * R.z);
-                const unitDir = new THREE.Vector3().addScaledVector(R, 0.48).addScaledVector(U, 0.34).addScaledVector(T, 0.80).normalize();
+                const unitDir = new THREE.Vector3().addScaledVector(R, 0.44).addScaledVector(U, 0.38).addScaledVector(T, 0.81).normalize();
                 const fitDist = calcFitDistanceForAngle(bounds, unitDir, lookPoint, 0.80, 0.82);
                 target.copy(lookPoint).addScaledVector(unitDir, fitDist);
                 look.copy(lookPoint);
             }
         }
+    }
+
+    // Riverbank siding clearance guard: ensure side-pan camera clears taller 17.4m sidings & 28m bunting
+    const camTrackPt = getActiveTrackPoint(target.z);
+    const camLatOffset = Math.abs((target.x - camTrackPt.x) * camTrackPt.right.x + (target.z - camTrackPt.z) * camTrackPt.right.z);
+    if (camLatOffset > 54 && target.y < 24.0) {
+        target.y = 24.0;
     }
 
     // Bridge clearance guard: ensure camera cleanly clears stone bridges above or beneath the arch
