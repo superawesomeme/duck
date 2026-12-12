@@ -18,7 +18,7 @@ const MIME_TYPES = {
     '.jpg': 'image/jpeg',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
-    '.glb': 'model/gltf-binary',
+    '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg', '.webp': 'image/webp',
     '.ogg': 'audio/ogg'
 };
 
@@ -134,7 +134,7 @@ async function runOtherSettingsTest() {
     console.log(`Test server running at http://localhost:${PORT}`);
 
     const chrome = spawn(CHROME_PATH, [
-        '--headless=new',
+        '--headless=new', '--no-sandbox',
         `--remote-debugging-port=${DEBUG_PORT}`,
         '--no-first-run',
         '--no-default-browser-check',
@@ -272,7 +272,7 @@ async function runOtherSettingsTest() {
                 spd.value = '1.25';
                 spd.dispatchEvent(new Event('change', { bubbles: true }));
 
-                const session = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const session = JSON.parse(localStorage.getItem('quackySession_v1'));
                 return session?.settings;
             })()
         `);
@@ -349,9 +349,9 @@ async function runOtherSettingsTest() {
         // Advance race
         await adminPage.evaluate(`
             (() => {
-                const s = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const s = JSON.parse(localStorage.getItem('quackySession_v1'));
                 s.toteState = 'FINISHED';
-                localStorage.setItem('zoombieSession_v1', JSON.stringify(s));
+                localStorage.setItem('quackySession_v1', JSON.stringify(s));
                 window.location.reload();
             })()
         `);
@@ -366,7 +366,7 @@ async function runOtherSettingsTest() {
 
         const nextRaceCheck = await adminPage.evaluate(`
             (() => {
-                const s = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const s = JSON.parse(localStorage.getItem('quackySession_v1'));
                 return {
                     raceIndex: s.currentRaceIndex,
                     engine: s.settings?.engineVolume,
@@ -391,7 +391,7 @@ async function runOtherSettingsTest() {
 
         const resetSessionCheck = await adminPage.evaluate(`
             (() => {
-                const s = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const s = JSON.parse(localStorage.getItem('quackySession_v1'));
                 return {
                     engine: s.settings?.engineVolume,
                     hazard: s.settings?.hazardDensity,

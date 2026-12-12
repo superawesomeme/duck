@@ -23,6 +23,7 @@ const MIME_TYPES = {
     '.ogg': 'audio/ogg',
     '.glb': 'model/gltf-binary',
     '.gltf': 'model/gltf+json',
+    '.webp': 'image/webp',
     '.bin': 'application/octet-stream'
 };
 

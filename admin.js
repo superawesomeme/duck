@@ -1,4 +1,4 @@
-// admin.js - Zoombie Racing Tote Betting & Control System
+// admin.js - Quacky Races Tote Betting & Control System
 // UK English & GBP (£X.XX) formatting
 
 (function() {
@@ -7,7 +7,7 @@
     // Application state
     let session = loadSessionData();
     let storedRaces = [];
-    const broadcastChannel = new BroadcastChannel(typeof BROADCAST_CHANNEL_NAME !== 'undefined' ? BROADCAST_CHANNEL_NAME : 'zoombie_race_channel');
+    const broadcastChannel = new BroadcastChannel(typeof BROADCAST_CHANNEL_NAME !== 'undefined' ? BROADCAST_CHANNEL_NAME : 'quacky_race_channel');
 
     let lastProjectorHeartbeat = 0;
     let projectorIsReady = false;
@@ -17,7 +17,7 @@
     let ledgerStatus = 'none'; // 'none' | 'saved' | 'saving' | 'pending' | 'error'
     let hasLedgerEverBeenCreated = false;
 
-    // Lane colours matching 3D scene (Vampire, Pumpkin, Mummy, Monster, Ghost, Witch, Werewolf, Skeleton)
+    // Lane colours matching 3D scene (Red, Orange, Yellow, Green, Blue, Purple, Grey, White Ducks)
     const LANE_COLORS = [
         0xF42941, // Red
         0xE9862A, // Orange
@@ -40,7 +40,7 @@
     // ROSTER MANAGEMENT
     // ============================================
     function loadRosters() {
-        const raw = localStorage.getItem('zoombieRaceData_v2');
+        const raw = localStorage.getItem('quackyRaceData_v2');
         if (raw) {
             try {
                 const parsed = JSON.parse(raw);
@@ -61,7 +61,7 @@
     }
 
     function saveRosters() {
-        localStorage.setItem('zoombieRaceData_v2', JSON.stringify(storedRaces));
+        localStorage.setItem('quackyRaceData_v2', JSON.stringify(storedRaces));
     }
 
     // ============================================
@@ -132,7 +132,7 @@
     });
 
     window.addEventListener('storage', (e) => {
-        if (e.key === 'zoombieSession_v1') {
+        if (e.key === 'quackySession_v1') {
             session = loadSessionData();
             renderAll();
         }
@@ -292,8 +292,8 @@
             }
 
             const col = getLaneColor(i);
-            const name = racerNames[i] || `Zoombie ${i + 1}`;
-            const mType = (typeof MONSTER_TYPES !== 'undefined' && MONSTER_TYPES[i]) ? MONSTER_TYPES[i] : '';
+            const name = racerNames[i] || `Duck ${i + 1}`;
+            const mType = (typeof DUCK_TYPES !== 'undefined' && DUCK_TYPES[i]) ? DUCK_TYPES[i] : '';
             const sTicket = session.currentStartTickets[i];
             const nTicket = session.currentNextTickets[i];
             const isOverride = Boolean(session.currentOverrides[i]);
@@ -492,7 +492,7 @@
                 <td>${r.winningTickets}</td>
                 <td>£${(r.dividendPerTicket || 0).toFixed(2)}</td>
                 <td>£${(r.totalPaidOut || 0).toFixed(2)}</td>
-                <td><strong style="color: #e1bee7;">£${(r.clubRetained || 0).toFixed(2)}</strong></td>
+                <td><strong style="color: #9ce8ff;">£${(r.clubRetained || 0).toFixed(2)}</strong></td>
             `;
             tbody.appendChild(tr);
         });
@@ -644,7 +644,7 @@
                     version: "1.0",
                     id: targetRace.id,
                     name: targetRace.name,
-                    trackCurve: targetRace.trackCurve || 's_curves',
+                    trackCurve: targetRace.trackCurve || 'picket_piece',
                     racers: targetRace.racers || targetRace.ducks || []
                 };
 
@@ -653,7 +653,7 @@
                 const a = document.createElement('a');
                 a.href = url;
                 const safeName = (targetRace.name || 'race').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-                a.download = `zoombie-event-${safeName}.json`;
+                a.download = `quacky-event-${safeName}.json`;
                 document.body.appendChild(a);
                 a.click();
                 document.body.removeChild(a);
@@ -689,11 +689,11 @@
         if (!grid) return;
         grid.innerHTML = '';
 
-        const types = (typeof MONSTER_TYPES !== 'undefined') ? MONSTER_TYPES : [];
+        const types = (typeof DUCK_TYPES !== 'undefined') ? DUCK_TYPES : [];
 
         for (let i = 0; i < 8; i++) {
             const col = getLaneColor(i);
-            const mType = types[i] || `Monster ${i + 1}`;
+            const mType = types[i] || `Duck ${i + 1}`;
             const div = document.createElement('div');
             div.className = 'lane-input-item';
             div.innerHTML = `
@@ -753,14 +753,14 @@
                             racers = racers.map(r => String(r).trim()).filter(Boolean);
 
                             while (racers.length < 8) {
-                                racers.push(`Zoombie ${racers.length + 1}`);
+                                racers.push(`Duck ${racers.length + 1}`);
                             }
                             racers = racers.slice(0, 8);
 
                             const newRace = {
                                 id: 'custom_' + Date.now() + '_' + itemIdx,
                                 name: name,
-                                trackCurve: item.trackCurve || 's_curves',
+                                trackCurve: item.trackCurve || 'picket_piece',
                                 racers: racers,
                                 ducks: racers
                             };
@@ -786,17 +786,17 @@
         if (form) {
             form.addEventListener('submit', (e) => {
                 e.preventDefault();
-                const eventName = document.getElementById('new-event-name').value.trim() || 'Untitled Haunt';
+                const eventName = document.getElementById('new-event-name').value.trim() || 'Untitled Regatta';
                 const names = [];
                 for (let i = 0; i < 8; i++) {
                     const val = document.getElementById(`custom-racer-${i}`).value.trim();
-                    names.push(val || `Zoombie ${i + 1}`);
+                    names.push(val || `Duck ${i + 1}`);
                 }
 
                 const newRace = {
                     id: 'custom_' + Date.now(),
                     name: eventName,
-                    trackCurve: 's_curves',
+                    trackCurve: 'picket_piece',
                     racers: names,
                     ducks: names
                 };
@@ -815,8 +815,8 @@
         const resetBtn = document.getElementById('reset-rosters-btn');
         if (resetBtn) {
             resetBtn.addEventListener('click', () => {
-                if (confirm("Reset all race rosters back to default Halloween races? This will delete all custom events.")) {
-                    localStorage.removeItem('zoombieRaceData_v2');
+                if (confirm("Reset all race rosters back to default Quacky Races? This will delete all custom events.")) {
+                    localStorage.removeItem('quackyRaceData_v2');
                     loadRosters();
                     if (session.currentRaceIndex >= storedRaces.length) {
                         session.currentRaceIndex = 0;
@@ -1050,7 +1050,7 @@
         const nowIso = new Date().toISOString();
 
         const lines = [
-            `# ZOOMBIE RACING TOTE LEDGER`,
+            `# QUACKY RACES TOTE LEDGER`,
             `# VERSION: 2.0`,
             `# SESSION_ID: ${session.sessionId}`,
             `# GENERATED_AT: ${nowIso}`,
@@ -1144,10 +1144,10 @@
 
         lines.push('');
         lines.push('[CURRENT RACE LANES]');
-        lines.push('Lane #,Racer Name,Monster Type,Starting Ticket,Next Ticket,Override Active,Tickets Sold,Dividend (£),Total Payout (£),Club Cut (£)');
+        lines.push('Lane #,Racer Name,Duck Type,Starting Ticket,Next Ticket,Override Active,Tickets Sold,Dividend (£),Total Payout (£),Club Cut (£)');
 
         for (let lane = 0; lane < 8; lane++) {
-            const mType = (typeof MONSTER_TYPES !== 'undefined' && MONSTER_TYPES[lane]) ? MONSTER_TYPES[lane] : '';
+            const mType = (typeof DUCK_TYPES !== 'undefined' && DUCK_TYPES[lane]) ? DUCK_TYPES[lane] : '';
             const t = parseInt(session.currentBets[lane], 10) || 0;
             const d = activeCalc.dividends[lane] || 0;
             const p = t * d;
@@ -1158,7 +1158,7 @@
 
             lines.push([
                 lane + 1,
-                csvEscape(activeNames[lane] || `Zoombie ${lane + 1}`),
+                csvEscape(activeNames[lane] || `Duck ${lane + 1}`),
                 csvEscape(mType),
                 csvEscape(sT),
                 csvEscape(nT),
@@ -1177,7 +1177,7 @@
         if (typeof window.showSaveFilePicker === 'function') {
             try {
                 const handle = await window.showSaveFilePicker({
-                    suggestedName: `zoombie-ledger-session-${session.sessionId}.csv`,
+                    suggestedName: `quacky-ledger-session-${session.sessionId}.csv`,
                     types: [{
                         description: 'CSV Tote Ledger',
                         accept: { 'text/csv': ['.csv'] }
@@ -1230,7 +1230,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `zoombie-ledger-session-${session.sessionId}.csv`;
+        a.download = `quacky-ledger-session-${session.sessionId}.csv`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -1433,7 +1433,7 @@
 
         // Sheet 1: Session Summary
         const summaryData = [
-            ["ZOOMBIE RACING - SESSION LEDGER"],
+            ["QUACKY RACES - SESSION LEDGER"],
             [""],
             ["Session ID", session.sessionId],
             ["Generated", new Date().toLocaleString('en-GB')],
@@ -1499,7 +1499,7 @@
         // Sheet 3: Lane Breakdown
         const breakdownData = [
             [
-                "Race #", "Race Name", "Lane #", "Racer Name", "Monster",
+                "Race #", "Race Name", "Lane #", "Racer Name", "Duck",
                 "Starting Ticket", "Next Ticket", "Tickets Sold", "Dividend (£)", "Total Payout (£)", "Club Cut (£)"
             ]
         ];
@@ -1515,12 +1515,12 @@
                 const laneSold = tickets[lane] || 0;
                 const isWinner = (r.winnerId === lane);
                 const payout = isWinner ? (r.totalPaidOut || 0) : 0;
-                const mType = (typeof MONSTER_TYPES !== 'undefined' && MONSTER_TYPES[lane]) ? MONSTER_TYPES[lane] : '';
+                const mType = (typeof DUCK_TYPES !== 'undefined' && DUCK_TYPES[lane]) ? DUCK_TYPES[lane] : '';
                 breakdownData.push([
                     r.raceNumber,
                     r.raceName,
                     lane + 1,
-                    rNames[lane] || (isWinner ? r.winnerName : `Zoombie ${lane + 1}`),
+                    rNames[lane] || (isWinner ? r.winnerName : `Duck ${lane + 1}`),
                     mType,
                     startT[lane] ?? "",
                     nextT[lane] ?? "",
@@ -1547,20 +1547,20 @@
             ["Base Club Split (£)", activeCalc.grossPot - activeCalc.prizePool],
             [""],
             [
-                "Lane #", "Racer Name", "Monster", "Starting Ticket", "Next Ticket",
+                "Lane #", "Racer Name", "Duck", "Starting Ticket", "Next Ticket",
                 "Override Used", "Tickets Sold", "Dividend (£)", "Total Payout (£)", "Club Cut (£)"
             ]
         ];
 
         for (let lane = 0; lane < 8; lane++) {
-            const mType = (typeof MONSTER_TYPES !== 'undefined' && MONSTER_TYPES[lane]) ? MONSTER_TYPES[lane] : '';
+            const mType = (typeof DUCK_TYPES !== 'undefined' && DUCK_TYPES[lane]) ? DUCK_TYPES[lane] : '';
             const t = parseInt(session.currentBets[lane], 10) || 0;
             const d = activeCalc.dividends[lane] || 0;
             const p = t * d;
             const c = (activeCalc.grossPot > 0) ? Math.max(0, activeCalc.grossPot - p) : 0;
             activeData.push([
                 lane + 1,
-                activeNames[lane] || `Zoombie ${lane + 1}`,
+                activeNames[lane] || `Duck ${lane + 1}`,
                 mType,
                 session.currentStartTickets?.[lane] ?? 1,
                 session.currentNextTickets?.[lane] ?? 1,
@@ -1574,7 +1574,7 @@
         const wsActive = XLSX.utils.aoa_to_sheet(activeData);
         XLSX.utils.book_append_sheet(wb, wsActive, "Active Race");
 
-        XLSX.writeFile(wb, `zoombie-session-${session.sessionId}.xlsx`);
+        XLSX.writeFile(wb, `quacky-session-${session.sessionId}.xlsx`);
     }
 
     // ============================================

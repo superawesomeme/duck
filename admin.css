@@ -1,18 +1,18 @@
-/* admin.css - Zoombie Racing Tote Controller */
+/* admin.css - Quacky Races Tote Controller */
 @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Roboto+Condensed:wght@400;700&display=swap');
 
 :root {
-    --broadcast-dark: #08050d;
-    --broadcast-blue: #160e29;
-    --broadcast-card: #1c1133;
-    --broadcast-card-hover: #261646;
-    --broadcast-border: #3b2061;
-    --broadcast-accent: #c042ff;
-    --broadcast-ecto: #76ff03;
+    --broadcast-dark: #071626;
+    --broadcast-blue: #0d253d;
+    --broadcast-card: #11304e;
+    --broadcast-card-hover: #173d61;
+    --broadcast-border: #23527c;
+    --broadcast-accent: #00b4d8;
+    --broadcast-ecto: #2ee59d;
     --broadcast-red: #f42941;
     --broadcast-amber: #ffab00;
     --broadcast-text: #f0edf5;
-    --broadcast-muted: #9e8bb5;
+    --broadcast-muted: #8fb4d1;
 }
 
 * {
@@ -58,7 +58,7 @@ body {
     font-weight: 700;
     color: #fff;
     letter-spacing: 1px;
-    text-shadow: 0 0 10px rgba(192, 66, 255, 0.5);
+    text-shadow: 0 0 10px rgba(0, 180, 216, 0.5);
 }
 
 .title-sub {
@@ -68,9 +68,9 @@ body {
 }
 
 .session-badge {
-    background: rgba(192, 66, 255, 0.15);
+    background: rgba(0, 180, 216, 0.15);
     border: 1px solid var(--broadcast-accent);
-    color: #e1bee7;
+    color: #9ce8ff;
     padding: 4px 10px;
     border-radius: 4px;
     font-family: 'Rajdhani', sans-serif;
@@ -130,15 +130,15 @@ body {
 }
 
 .ledger-state-none {
-    background: rgba(192, 66, 255, 0.18);
+    background: rgba(0, 180, 216, 0.18);
     border-color: var(--broadcast-accent);
     color: #fff;
 }
 
 .ledger-state-saved {
-    background: rgba(118, 255, 3, 0.12);
-    border-color: rgba(118, 255, 3, 0.4);
-    color: #c6ff00;
+    background: rgba(46, 229, 157, 0.12);
+    border-color: rgba(46, 229, 157, 0.4);
+    color: #5af7b7;
 }
 .ledger-state-saved .ledger-status-dot {
     display: inline-block;
@@ -158,7 +158,7 @@ body {
 }
 
 .ledger-state-saving {
-    background: rgba(192, 66, 255, 0.25);
+    background: rgba(0, 180, 216, 0.25);
     border-color: var(--broadcast-accent);
     color: #fff;
 }
@@ -223,7 +223,7 @@ body {
 }
 
 .ledger-menu-item:hover {
-    background: rgba(192, 66, 255, 0.25);
+    background: rgba(0, 180, 216, 0.25);
     color: #fff;
 }
 
@@ -242,7 +242,7 @@ body {
 }
 
 .header-btn:hover {
-    background: rgba(192, 66, 255, 0.25);
+    background: rgba(0, 180, 216, 0.25);
     border-color: var(--broadcast-accent);
     color: #fff;
 }
@@ -317,7 +317,7 @@ body {
    NAVIGATION TABS
    ============================================ */
 .admin-nav {
-    background: #110920;
+    background: #091c2f;
     border-bottom: 1px solid var(--broadcast-border);
     display: flex;
     gap: 2px;
@@ -346,7 +346,7 @@ body {
 .nav-tab.active {
     color: var(--broadcast-accent);
     border-bottom-color: var(--broadcast-accent);
-    background: rgba(192, 66, 255, 0.08);
+    background: rgba(0, 180, 216, 0.08);
 }
 
 /* ============================================
@@ -458,23 +458,23 @@ body {
 }
 
 .badge-submitted {
-    background: rgba(118, 255, 3, 0.15);
+    background: rgba(46, 229, 157, 0.15);
     border: 1px solid var(--broadcast-ecto);
     color: var(--broadcast-ecto);
 }
 
 .badge-racing {
-    background: rgba(192, 66, 255, 0.2);
+    background: rgba(0, 180, 216, 0.2);
     border: 1px solid var(--broadcast-accent);
     color: #fff;
     animation: blink 1.2s infinite;
 }
 
 .badge-finished {
-    background: rgba(118, 255, 3, 0.15);
+    background: rgba(46, 229, 157, 0.15);
     border: 1px solid var(--broadcast-ecto);
     color: var(--broadcast-ecto);
-    box-shadow: 0 0 10px rgba(118, 255, 3, 0.35);
+    box-shadow: 0 0 10px rgba(46, 229, 157, 0.35);
 }
 
 .card-actions {
@@ -503,23 +503,23 @@ body {
 .btn-primary {
     background: var(--broadcast-accent);
     color: #fff;
-    box-shadow: 0 0 12px rgba(192, 66, 255, 0.4);
+    box-shadow: 0 0 12px rgba(0, 180, 216, 0.4);
 }
 
 .btn-primary:hover:not(:disabled) {
-    background: #d05eff;
-    box-shadow: 0 0 18px rgba(192, 66, 255, 0.7);
+    background: #33cbf0;
+    box-shadow: 0 0 18px rgba(0, 180, 216, 0.7);
 }
 
 .btn-success {
     background: var(--broadcast-ecto);
     color: #000;
-    box-shadow: 0 0 12px rgba(118, 255, 3, 0.4);
+    box-shadow: 0 0 12px rgba(46, 229, 157, 0.4);
 }
 
 .btn-success:hover:not(:disabled) {
-    background: #8bff2b;
-    box-shadow: 0 0 18px rgba(118, 255, 3, 0.7);
+    background: #4ef2b1;
+    box-shadow: 0 0 18px rgba(46, 229, 157, 0.7);
 }
 
 .btn-secondary {
@@ -572,12 +572,12 @@ body {
 
 .summary-value.highlight-ecto {
     color: var(--broadcast-ecto);
-    text-shadow: 0 0 8px rgba(118, 255, 3, 0.4);
+    text-shadow: 0 0 8px rgba(46, 229, 157, 0.4);
 }
 
 .summary-value.highlight-purple {
-    color: #e1bee7;
-    text-shadow: 0 0 8px rgba(192, 66, 255, 0.4);
+    color: #9ce8ff;
+    text-shadow: 0 0 8px rgba(0, 180, 216, 0.4);
 }
 
 /* ============================================
@@ -615,7 +615,7 @@ tbody tr:hover {
 }
 
 tbody tr.winner-row {
-    background: rgba(118, 255, 3, 0.12) !important;
+    background: rgba(46, 229, 157, 0.12) !important;
     border-left: 4px solid var(--broadcast-ecto);
 }
 
@@ -653,7 +653,7 @@ tbody tr.winner-row {
 .ticket-num-input,
 .ticket-input {
     width: 100%;
-    background: #0a0514;
+    background: #081b2e;
     border: 1px solid var(--broadcast-border);
     border-radius: 4px;
     color: #fff;
@@ -669,8 +669,8 @@ tbody tr.winner-row {
 .ticket-input:focus {
     outline: none;
     border-color: var(--broadcast-accent);
-    background: #140b29;
-    box-shadow: 0 0 8px rgba(192, 66, 255, 0.4);
+    background: #102d4a;
+    box-shadow: 0 0 8px rgba(0, 180, 216, 0.4);
 }
 
 .ticket-num-input:disabled,
@@ -785,8 +785,8 @@ tbody tr.winner-row {
 }
 
 .roster-tag.custom {
-    background: rgba(192, 66, 255, 0.2);
-    color: #e1bee7;
+    background: rgba(0, 180, 216, 0.2);
+    color: #9ce8ff;
     border: 1px solid var(--broadcast-accent);
 }
 
@@ -825,9 +825,9 @@ tbody tr.winner-row {
 }
 
 .btn-export-race {
-    background: rgba(192, 66, 255, 0.15);
+    background: rgba(0, 180, 216, 0.15);
     border: 1px solid var(--broadcast-accent);
-    color: #e1bee7;
+    color: #9ce8ff;
     font-family: 'Rajdhani', sans-serif;
     font-weight: 700;
     font-size: 0.85rem;
@@ -880,7 +880,7 @@ tbody tr.winner-row {
 
 .form-group input[type="text"] {
     width: 100%;
-    background: #0a0514;
+    background: #081b2e;
     border: 1px solid var(--broadcast-border);
     border-radius: 4px;
     color: #fff;
@@ -918,7 +918,7 @@ tbody tr.winner-row {
 
 .lane-input-item input {
     flex: 1;
-    background: #0a0514;
+    background: #081b2e;
     border: 1px solid var(--broadcast-border);
     border-radius: 4px;
     color: #fff;
@@ -948,7 +948,7 @@ tbody tr.winner-row {
 .btn-link {
     background: none;
     border: none;
-    color: #9e8bb5;
+    color: #8fb4d1;
     text-decoration: underline;
     font-size: 0.9rem;
     cursor: pointer;
@@ -1007,7 +1007,7 @@ tbody tr.winner-row {
 
 .settings-group input[type="number"],
 .settings-group select {
-    background: #0a0514;
+    background: #081b2e;
     border: 1px solid var(--broadcast-border);
     border-radius: 4px;
     color: #fff;

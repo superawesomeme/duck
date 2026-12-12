@@ -18,7 +18,7 @@ const MIME_TYPES = {
     '.jpg': 'image/jpeg',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
-    '.glb': 'model/gltf-binary'
+    '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg', '.webp': 'image/webp'
 };
 
 function createStaticServer() {
@@ -132,7 +132,7 @@ async function runDualScreenTest() {
     console.log(`Server running on http://localhost:${PORT}`);
 
     const chrome = spawn(CHROME_PATH, [
-        '--headless=new',
+        '--headless=new', '--no-sandbox',
         `--remote-debugging-port=${DEBUG_PORT}`,
         '--no-first-run',
         '--no-default-browser-check',
@@ -192,7 +192,7 @@ async function runDualScreenTest() {
                 const beforeText = mainBtn.textContent.trim();
                 mainBtn.click(); // SUBMIT BETS TO SCREEN
                 const afterText = mainBtn.textContent.trim();
-                const session = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const session = JSON.parse(localStorage.getItem('quackySession_v1'));
                 return {
                     beforeText,
                     afterText,
@@ -210,7 +210,7 @@ async function runDualScreenTest() {
         // Check if projector preview updated with dividend payout
         const projectorPreview = await projectorPage.evaluate(`
             (() => {
-                const session = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const session = JSON.parse(localStorage.getItem('quackySession_v1'));
                 const previewPayout = document.querySelector('.preview-payout');
                 const previewBox = document.getElementById('racer-preview');
                 return {

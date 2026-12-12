@@ -1,14 +1,15 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-GB">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Zoombie Racing Simulator</title>
-    
+    <title>Quacky Races Simulator</title>
+    <meta name="description" content="Real-time 3D WebGL British village river duck racing simulator developed for Picket Piece Social Club.">
+
     <link rel="stylesheet" href="style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Creepster&family=Rajdhani:wght@500;600;700&family=Roboto+Condensed:wght@400;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Rajdhani:wght@500;600;700&family=Roboto+Condensed:wght@400;700&display=swap" rel="stylesheet">
 
     <link rel="apple-touch-icon" sizes="180x180" href="images/icons/apple-touch-icon.png">
     <link rel="icon" type="image/png" sizes="32x32" href="images/icons/favicon-32x32.png">
@@ -19,13 +20,13 @@
 </head>
 <body>
 
-    <!-- Font preload warmup so Creepster glyphs are downloaded and ready for countdown -->
-    <div style="font-family: 'Creepster'; position: absolute; left: -9999px; top: -9999px; opacity: 0.01; pointer-events: none;" aria-hidden="true">
-        0 1 2 3 GO
+    <!-- Font preload warmup so Fredoka glyphs are downloaded and ready for countdown -->
+    <div style="font-family: 'Fredoka'; position: absolute; left: -9999px; top: -9999px; opacity: 0.01; pointer-events: none;" aria-hidden="true">
+        0 1 2 3 GO QUACKY RACES
     </div>
 
     <div id="canvas-container"></div>
-    
+
     <canvas id="fireworks-canvas"></canvas>
 
     <div id="ui-layer">
@@ -33,17 +34,17 @@
             <div class="live-tag"><div class="red-dot"></div> LIVE</div>
             <div class="event-title">
                 <img src="images/logo/logo-white.svg" class="channel-logo" alt="PPSC TV">
-                <span class="race-name" id="header-race-name">HAUNTED HIGHWAY GP</span>
+                <span class="race-name" id="header-race-name">PICKET PIECE PADDLE</span>
             </div>
         </div>
-        
+
         <div id="leaderboard">
             <div class="lb-title">POSITIONS</div>
             <div id="lb-content"></div>
         </div>
 
         <div id="telemetry-bar">
-            <div class="telemetry-label">TRACK COMPLETION</div>
+            <div class="telemetry-label">RIVER COMPLETION</div>
             <div class="telemetry-track"><div id="progress-fill"></div></div>
             <div class="telemetry-stat">LEADER SPEED: <span id="speed-stat">0</span> KM/H</div>
         </div>
@@ -51,11 +52,13 @@
 
     <div id="start-screen">
         <div class="slate-container">
-            <img src="images/zoombie-logo.png" alt="Zoombie Racing" class="start-screen-logo">
-            
+            <img src="images/logo/quacky-logo.png" alt="Quacky Races" class="start-screen-logo">
+
             <div class="control-group">
-                <select id="race-select"></select>
+                <select id="race-select" aria-label="Select River Race"></select>
             </div>
+
+            <div id="course-preview" class="course-preview"></div>
 
             <div class="preview-box">
                 <div id="racer-preview" class="preview-grid"></div>
@@ -67,14 +70,14 @@
                     <span class="status-dot"></span>
                     <span id="status-text">LOADING 0%</span>
                 </div>
-                <button id="start-btn">RACE!</button>
+                <button id="start-btn">QUACK &amp; RACE!</button>
             </div>
         </div>
     </div>
 
     <div id="about-modal" class="hidden">
         <div class="modal-content">
-            <h2>ABOUT</h2>
+            <h2>ABOUT QUACKY RACES</h2>
             <div id="about-content-container" class="about-text"></div>
             <div class="about-session-bar">
                 <span>SESSION ID: <strong id="about-session-id">---</strong></span>
@@ -90,7 +93,7 @@
         <div class="end-screen-layout">
             <div class="winner-slate">
                 <div class="finish-flag">OFFICIAL RESULTS</div>
-                <div id="winner-text">WINNER: ZOOMBIE #1</div>
+                <div id="winner-text">WINNER: DUCK #1</div>
                 <div id="winner-payout-text"></div>
                 <button id="restart-btn">NEXT RACE</button>
             </div>
@@ -106,7 +109,8 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
     <script src="data.js"></script>
+    <script src="tracks.js"></script>
+    <script src="river-world.js"></script>
     <script src="script.js"></script>
 </body>
-
 </html>

@@ -1,134 +1,105 @@
-// data.js
+// data.js - Quacky Races Shared Data, Rosters & Tote Session State
 
 const APP_INFO = {
-    title: "Zoombie Racing",
-    version: "Version 1.1 - Halloween Edition",
-    description: "Developed for Picket Piece Social Club. This is a real-time 3D Halloween monster racing simulation powered by Three.js and WebGL. Features include articulated 3D Zoombie characters, live telemetry tracking, and dual-screen tote betting.",
-    credits: [
-        {
-            title: "Jack-o-lantern",
-            url: "https://skfb.ly/pnNOJ",
-            author: "Kroko.blend",
-            license: "Creative Commons Attribution",
-            licenseUrl: "http://creativecommons.org/licenses/by/4.0/"
-        },
-        {
-            title: "Low poly Rocks",
-            url: "https://skfb.ly/pwJCw",
-            author: "Logan S.",
-            license: "Creative Commons Attribution",
-            licenseUrl: "http://creativecommons.org/licenses/by/4.0/"
-        },
-        {
-            title: "Toon Tree 02",
-            url: "https://skfb.ly/JL7F",
-            author: "Sergio Sotomayor",
-            license: "Creative Commons Attribution",
-            licenseUrl: "http://creativecommons.org/licenses/by/4.0/"
-        },
-        {
-            title: "Slime",
-            url: "https://skfb.ly/orDYU",
-            author: "ColinCharleson",
-            license: "Creative Commons Attribution",
-            licenseUrl: "http://creativecommons.org/licenses/by/4.0/"
-        },
-        {
-            title: "Mario Leaf",
-            url: "https://skfb.ly/opLXC",
-            author: "Twisty_z",
-            license: "Creative Commons Attribution",
-            licenseUrl: "http://creativecommons.org/licenses/by/4.0/"
-        },
-        {
-            title: "Animated Halloween Bat",
-            url: "https://skfb.ly/oMMrS",
-            author: "uosew",
-            license: "Creative Commons Attribution",
-            licenseUrl: "http://creativecommons.org/licenses/by/4.0/"
-        }
-    ],
+    title: "Quacky Races",
+    version: "Version 2.0 – British River Regatta Edition",
+    description: "Developed for Picket Piece Social Club. A real-time 3D WebGL British village river duck racing simulation powered by Three.js. Features include 8 custom racing ducks, animated faceted river water, British riverside cottages & countryside, live telemetry tracking, and dual-screen tote betting.",
+    credits: [],
     copyright: `© ${new Date().getFullYear()} Shaun Daubney. All rights reserved.`
 };
 
-const MONSTER_TYPES = [
-    "Vampire",
-    "Pumpkin",
-    "Mummy",
-    "Monster",
-    "Ghost",
-    "Witch",
-    "Werewolf",
-    "Skeleton"
+// Colours for the 8 racing lanes (matching the 8 duck models)
+const COLORS = [
+    0xF42941, // 0: Red Duck
+    0xE9862A, // 1: Orange Duck
+    0xF0F136, // 2: Yellow Duck
+    0x50C878, // 3: Green Duck
+    0x00A8FF, // 4: Blue Duck
+    0x9C27B0, // 5: Purple Duck
+    0x607D8B, // 6: Grey Duck
+    0xF3F5F7  // 7: White Duck
 ];
 
+const DUCK_TYPES = [
+    "Red Duck",
+    "Orange Duck",
+    "Yellow Duck",
+    "Green Duck",
+    "Blue Duck",
+    "Purple Duck",
+    "Grey Duck",
+    "White Duck"
+];
+// Backward-compatible alias
+const MONSTER_TYPES = DUCK_TYPES;
+
 const RACER_ASSETS = [
-    { id: 0, name: "Vampire",  file: "models/vampire.glb" },
-    { id: 1, name: "Pumpkin",  file: "models/pumpkin.glb" },
-    { id: 2, name: "Mummy",    file: "models/mummy.glb" },
-    { id: 3, name: "Monster",  file: "models/monster.glb" },
-    { id: 4, name: "Ghost",    file: "models/ghost.glb" },
-    { id: 5, name: "Witch",    file: "models/witch.glb" },
-    { id: 6, name: "Werewolf", file: "models/werewolf.glb" },
-    { id: 7, name: "Skeleton", file: "models/skeleton.glb" }
+    { id: 0, name: "Red Duck",    file: "models/red-duck.glb" },
+    { id: 1, name: "Orange Duck", file: "models/orange-duck.glb" },
+    { id: 2, name: "Yellow Duck", file: "models/yellow-duck.glb" },
+    { id: 3, name: "Green Duck",  file: "models/green-duck.glb" },
+    { id: 4, name: "Blue Duck",   file: "models/blue-duck.glb" },
+    { id: 5, name: "Purple Duck", file: "models/purple-duck.glb" },
+    { id: 6, name: "Grey Duck",   file: "models/grey-duck.glb" },
+    { id: 7, name: "White Duck",  file: "models/white-duck.glb" }
 ];
 
 const DEFAULT_RACES = [
     {
         id: "race_1",
-        name: "Walworth Wasteland",
-        trackCurve: "s_curves",
-        racers: ["Justin Bleeder", "Jack O'Chan", "King Tut Tut Tut", "Billy Bolts", "Boo Radley", "Hermione Danger", "Tyson Furry", "Bony Tyler"]
+        name: "Picket Piece Paddle",
+        trackCurve: "picket_piece",
+        racers: ["Sir Quacks-a-Lot", "Marmalade Waddle", "Sunny Side Up", "Puddle Jumper", "Admiral Nelson", "Plum Pudding", "Earl Grey Feather", "Duchess of Down"]
     },
     {
         id: "race_2",
-        name: "Locksbridge Limbo",
-        trackCurve: "s_curves",
-        racers: ["Vlad the Inhaler", "Pump N'Grind", "Pharaoh Williams", "Boris Car-loff", "Sheet Faced", "Blair Twitch", "Hairy Potter", "Ned Skelly"]
+        name: "River Anton Regatta",
+        trackCurve: "river_anton",
+        racers: ["Ruby Beak", "Clementine Splash", "Daffodil Dash", "Minty Mallard", "Bluebell Drift", "Lavender Lagoon", "Silver Mist", "Chalky Stream"]
     },
     {
         id: "race_3",
-        name: "Deadmouse Derby",
-        trackCurve: "s_curves",
-        racers: ["Blood Pitt", "Soup Erkins", "Mummy Mia", "Stitches Get Riches", "Ghost Malone", "Erma Creep", "Barking Mad", "The Bone Ranger"]
+        name: "Locksbridge Lock-Down",
+        trackCurve: "locksbridge",
+        racers: ["Baron Von Quack", "Tangerine Dream", "Buttercup Flyer", "Emerald Tide", "Captain Indigo", "Heather Feather", "Pewter Paddle", "Snowdrop Swimmer"]
     },
     {
         id: "race_4",
-        name: "Harroway Haunt",
-        trackCurve: "s_curves",
-        racers: ["Drac Black", "Gourd-on Ramsay", "Tomb Hanks", "Patchwork Pete", "Paranorman", "Wanda Rection", "Lycan Subscribe", "Deaddy Mercury"]
+        name: "Walworth Waterside Dash",
+        trackCurve: "walworth",
+        racers: ["Scarlet Wake", "Jaffa Cake", "Custard Cream", "Clover Leaf", "Oxford Blue", "Damson Plume", "Granite Glide", "Cream Tea"]
     },
     {
         id: "race_5",
-        name: "Terror Valley Rally",
-        trackCurve: "s_curves",
-        racers: ["Count Down", "Patch Adams", "Gauze N' Roses", "Professor Green", "Ghoulia Roberts", "Witch and Famous", "Claw-dia Winkleman", "Indiana Bones"]
+        name: "Finkley Mill Stream",
+        trackCurve: "finkley",
+        racers: ["Crimson Crest", "Apricot Ripple", "Canary Current", "Willow Wader", "Thames Turbo", "Amethyst Wing", "Slate Skimmer", "Swan Song"]
     },
     {
         id: "race_6",
-        name: "Finkley Fright Night",
-        trackCurve: "s_curves",
-        racers: ["Fangs For Nothing", "Veg Ur Bets", "Curse-tian Bale", "Screw Loose", "Spectre Gadget", "Hagatha Christie", "Luna Tick", "Napoleon Bonesapart"]
+        name: "Harroway Rapids",
+        trackCurve: "harroway",
+        racers: ["Robin Hood Duck", "Ginger Biscuit", "Lemon Drizzle", "Sherwood Splash", "River Kingfisher", "Mulberry Rush", "Stormy Petrel", "Dover Cliff"]
     },
     {
         id: "race_7",
-        name: "Harroway Hell",
-        trackCurve: "s_curves",
-        racers: ["Will Stake-speare", "Joe Squash", "Minnie the Sphinx", "Igor Beaver", "Kerri-fying", "Claire Voyant", "Mane Man", "Skull Dougery"]
+        name: "Test Valley Splash",
+        trackCurve: "test_valley",
+        racers: ["Red Admiral", "Satsuma Surge", "Honeycomb Bill", "Hampshire Hop", "Sapphire Surge", "Violet Vortex", "Cobble Runner", "Pearl Diver"]
     },
     {
         id: "race_8",
-        name: "Lost Soul-cial Club Cup",
-        trackCurve: "s_curves",
-        racers: ["Batasha", "Butternut Stu", "Shaun the Shriek", "Odds N'Bens", "Hollow Hannah", "Hexy Becky", "Scarahhh Howlaway", "Craze Ann-atomy"]
+        name: "Picket Piece Quack Cup",
+        trackCurve: "quack_cup",
+        racers: ["Picket Rocket", "Seville Speedster", "Gold Medal Duck", "Village Green", "Royal Regatta", "Crown Jewel", "Andover Ace", "Social Club Star"]
     }
 ];
 
 // ============================================
 // SHARED TOTE BETTING & SESSION MANAGEMENT
 // ============================================
-const SESSION_STORAGE_KEY = 'zoombieSession_v1';
-const BROADCAST_CHANNEL_NAME = 'zoombie_race_channel';
+const SESSION_STORAGE_KEY = 'quackySession_v1';
+const BROADCAST_CHANNEL_NAME = 'quacky_race_channel';
 
 const DEFAULT_TOTE_SETTINGS = {
     ticketPrice: 1.00,
@@ -143,12 +114,26 @@ const DEFAULT_TOTE_SETTINGS = {
     simulationSpeed: 1.0
 };
 
+function ensureCustomSceneryMap(race) {
+    if (!race || race.sceneryMap) return false;
+    const pool = (typeof RIVER_TRACKS !== 'undefined' && Array.isArray(RIVER_TRACKS) && RIVER_TRACKS.length > 0)
+        ? RIVER_TRACKS.map(t => t.id)
+        : ['picket_piece', 'river_anton', 'locksbridge', 'walworth', 'finkley', 'harroway', 'test_valley', 'quack_cup'];
+    const keyStr = String(race.id || race.name || '');
+    let hash = 0;
+    for (let i = 0; i < keyStr.length; i++) {
+        hash = ((hash << 5) - hash + keyStr.charCodeAt(i)) | 0;
+    }
+    race.sceneryMap = pool[Math.abs(hash) % pool.length];
+    return true;
+}
+
 /**
  * Helper to load persistent other settings (audio, hazard density, pace) across sessions
  */
 function loadPersistentOtherSettings() {
     try {
-        const raw = localStorage.getItem('zoombie_other_settings') || localStorage.getItem('zoombie_audio_settings');
+        const raw = localStorage.getItem('quacky_other_settings') || localStorage.getItem('quacky_audio_settings');
         if (raw) {
             const parsed = JSON.parse(raw);
             return {
@@ -186,9 +171,8 @@ function savePersistentOtherSettings(settings) {
             hazardDensity: ['high', 'normal', 'low', 'disabled'].includes(settings?.hazardDensity) ? settings.hazardDensity : 'normal',
             simulationSpeed: typeof settings?.simulationSpeed === 'number' ? settings.simulationSpeed : 1.0
         };
-        localStorage.setItem('zoombie_other_settings', JSON.stringify(payload));
-        // Keep zoombie_audio_settings synchronized for compatibility
-        localStorage.setItem('zoombie_audio_settings', JSON.stringify({
+        localStorage.setItem('quacky_other_settings', JSON.stringify(payload));
+        localStorage.setItem('quacky_audio_settings', JSON.stringify({
             engineVolume: payload.engineVolume,
             impactVolume: payload.impactVolume,
             announcerVolume: payload.announcerVolume,
@@ -215,15 +199,6 @@ function generateSessionId() {
 
 /**
  * Pure calculation helper for tote dividends.
- * Given tickets = [t0..t7] and settings = { ticketPrice, prizeSplitPct, roundingStep }:
- * 1. totalTickets = sum(tickets)
- * 2. grossPot = totalTickets * ticketPrice
- * 3. prizePool = grossPot * (prizeSplitPct / 100)
- * 4. For each racer i:
- *    - if tickets[i] <= 0 or prizePool <= 0: dividend[i] = 0
- *    - else rawDividend = prizePool / tickets[i]
- *    - if roundingStep > 0: round down to nearest step: Math.floor((rawDividend + 1e-9) / roundingStep) * roundingStep
- *    - else: Math.floor(rawDividend * 100) / 100
  */
 function calculateToteDividends(tickets, settings) {
     const s = settings || DEFAULT_TOTE_SETTINGS;
@@ -262,7 +237,7 @@ function calculateToteDividends(tickets, settings) {
 }
 
 /**
- * Load or initialise the active event session state from localStorage ('zoombieSession_v1').
+ * Load or initialise the active event session state from localStorage ('quackySession_v1').
  */
 function loadSessionData() {
     try {
@@ -318,10 +293,9 @@ function loadSessionData() {
             }
         }
     } catch (e) {
-        console.warn('Error reading zoombieSession_v1:', e);
+        console.warn('Error reading quackySession_v1:', e);
     }
 
-    // Default initial session
     const persistentOther = loadPersistentOtherSettings();
     const freshSession = {
         sessionId: generateSessionId(),
@@ -348,20 +322,14 @@ function loadSessionData() {
     return freshSession;
 }
 
-/**
- * Save active event session state to localStorage ('zoombieSession_v1').
- */
 function saveSessionData(session) {
     try {
         localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
     } catch (e) {
-        console.warn('Error saving zoombieSession_v1:', e);
+        console.warn('Error saving quackySession_v1:', e);
     }
 }
 
-/**
- * Reset active event session to Race 1 with a new session ID, preserving settings & custom races.
- */
 function resetSessionData() {
     const existing = loadSessionData();
     const persistentOther = loadPersistentOtherSettings();
@@ -400,4 +368,3 @@ function resetSessionData() {
     saveSessionData(freshSession);
     return freshSession;
 }
-

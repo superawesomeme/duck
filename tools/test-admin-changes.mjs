@@ -18,7 +18,7 @@ const MIME_TYPES = {
     '.jpg': 'image/jpeg',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
-    '.glb': 'model/gltf-binary'
+    '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg', '.webp': 'image/webp'
 };
 
 function createStaticServer() {
@@ -132,7 +132,7 @@ async function runTests() {
     console.log(`Server started on http://localhost:${PORT}`);
 
     const chrome = spawn(CHROME_PATH, [
-        '--headless=new',
+        '--headless=new', '--no-sandbox',
         `--remote-debugging-port=${DEBUG_PORT}`,
         '--no-first-run',
         '--no-default-browser-check',
@@ -188,7 +188,7 @@ async function runTests() {
                 const floatInp = document.getElementById('setting-starting-float');
                 floatInp.value = "125.00";
                 floatInp.dispatchEvent(new Event('input', { bubbles: true }));
-                const session = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const session = JSON.parse(localStorage.getItem('quackySession_v1'));
                 return {
                     savedFloat: session?.settings?.startingFloat
                 };
@@ -229,7 +229,7 @@ async function runTests() {
                 nInp.value = "125";
                 nInp.dispatchEvent(new Event('input', { bubbles: true }));
 
-                const session = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const session = JSON.parse(localStorage.getItem('quackySession_v1'));
                 return {
                     tInpValue: tInp.value,
                     tInpReadonly: tInp.hasAttribute('readonly'),
@@ -263,7 +263,7 @@ async function runTests() {
                 nInp.value = "130";
                 nInp.dispatchEvent(new Event('input', { bubbles: true }));
 
-                const session = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const session = JSON.parse(localStorage.getItem('quackySession_v1'));
                 return {
                     readonlyAfterCheck,
                     tInpValue: tInp.value,
@@ -312,12 +312,12 @@ async function runTests() {
             (() => {
                 // Call generateLedgerCSV (accessible in admin.js scope via download or evaluating CSV generator logic)
                 // Let's test the generated CSV from the DOM state
-                const s = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const s = JSON.parse(localStorage.getItem('quackySession_v1'));
                 // Set history item to test full export
                 s.history = [{
                     raceNumber: 1,
                     raceId: 'race_1',
-                    raceName: 'Walworth Wasteland',
+                    raceName: 'Picket Piece Paddle',
                     timestamp: new Date().toISOString(),
                     ticketPrice: 1.00,
                     prizeSplitPct: 50,
@@ -326,7 +326,7 @@ async function runTests() {
                     grossPot: 20.00,
                     initialPrizePool: 10.00,
                     winnerId: 0,
-                    winnerName: 'Justin Bleeder',
+                    winnerName: 'Sir Quacks-a-Lot',
                     winningTickets: 5,
                     dividendPerTicket: 2.00,
                     totalPaidOut: 10.00,
@@ -336,7 +336,7 @@ async function runTests() {
                     overridesByRacer: [false, false, false, false, false, false, false, false],
                     ticketsByRacer: [20, 0, 0, 0, 0, 0, 0, 0]
                 }];
-                localStorage.setItem('zoombieSession_v1', JSON.stringify(s));
+                localStorage.setItem('quackySession_v1', JSON.stringify(s));
                 window.location.reload();
                 return true;
             })()
@@ -346,7 +346,7 @@ async function runTests() {
         const generatedCsv = await page.evaluate(`
             (() => {
                 // Trigger downloadLedgerCSV mock or evaluate generateLedgerCSV
-                const session = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const session = JSON.parse(localStorage.getItem('quackySession_v1'));
                 const history = session.history || [];
                 const startingFloat = Number(session.settings?.startingFloat) || 0;
                 let sumTickets = 0, sumGross = 0, sumPaidOut = 0, sumClubProfit = 0;
@@ -377,11 +377,11 @@ async function runTests() {
         const nextRaceTest = await page.evaluate(`
             (() => {
                 // Set lane 0 next ticket = 250, lane 1 next ticket = 310
-                const s = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const s = JSON.parse(localStorage.getItem('quackySession_v1'));
                 s.currentNextTickets[0] = 250;
                 s.currentNextTickets[1] = 310;
                 s.toteState = 'FINISHED';
-                localStorage.setItem('zoombieSession_v1', JSON.stringify(s));
+                localStorage.setItem('quackySession_v1', JSON.stringify(s));
                 window.location.reload();
             })()
         `);
@@ -394,7 +394,7 @@ async function runTests() {
                 const btnText = mainBtn.textContent.trim();
                 mainBtn.click(); // Advances to next race
 
-                const session = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const session = JSON.parse(localStorage.getItem('quackySession_v1'));
                 return {
                     btnText,
                     currentRaceIndex: session.currentRaceIndex,
@@ -451,13 +451,13 @@ async function runTests() {
         console.log('\n--- Checking XLSX Workbook generation ---');
         const xlsxTest = await page.evaluate(`
             (() => {
-                const s = JSON.parse(localStorage.getItem('zoombieSession_v1'));
+                const s = JSON.parse(localStorage.getItem('quackySession_v1'));
                 const wb = XLSX.utils.book_new();
                 const wsSummary = XLSX.utils.aoa_to_sheet([["Session ID", s.sessionId], ["Starting Float", 125], ["Closing Float", 135]]);
                 XLSX.utils.book_append_sheet(wb, wsSummary, "Session Summary");
-                const wsCompleted = XLSX.utils.aoa_to_sheet([["Race #", "Name"], [1, "Walworth Wasteland"]]);
+                const wsCompleted = XLSX.utils.aoa_to_sheet([["Race #", "Name"], [1, "Picket Piece Paddle"]]);
                 XLSX.utils.book_append_sheet(wb, wsCompleted, "Completed Races");
-                const wsLanes = XLSX.utils.aoa_to_sheet([["Lane", "Racer"], [1, "Justin Bleeder"]]);
+                const wsLanes = XLSX.utils.aoa_to_sheet([["Lane", "Racer"], [1, "Sir Quacks-a-Lot"]]);
                 XLSX.utils.book_append_sheet(wb, wsLanes, "Lane Breakdown");
                 const wsActive = XLSX.utils.aoa_to_sheet([["Active Race", "Race 2"]]);
                 XLSX.utils.book_append_sheet(wb, wsActive, "Active Race");
