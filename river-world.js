@@ -488,6 +488,494 @@
         return geo;
     }
 
+    const _tmpVertCol = new THREE.Color();
+    function hexToLinear(hex) {
+        _tmpVertCol.setHex(hex);
+        return [_tmpVertCol.r, _tmpVertCol.g, _tmpVertCol.b];
+    }
+
+    function makeColoredBox(w, h, d, hex, tx = 0, ty = 0, tz = 0, rx = 0, ry = 0, rz = 0) {
+        const g = new THREE.BoxGeometry(w, h, d);
+        if (rx) g.rotateX(rx);
+        if (ry) g.rotateY(ry);
+        if (rz) g.rotateZ(rz);
+        g.translate(tx, ty, tz);
+        const col = hexToLinear(hex);
+        return normalizeForMerge(g, () => col);
+    }
+
+    function makeColoredCyl(rt, rb, h, radSeg, hex, tx = 0, ty = 0, tz = 0, rx = 0, ry = 0, rz = 0) {
+        const g = new THREE.CylinderGeometry(rt, rb, h, radSeg);
+        if (rx) g.rotateX(rx);
+        if (ry) g.rotateY(ry);
+        if (rz) g.rotateZ(rz);
+        g.translate(tx, ty, tz);
+        const col = hexToLinear(hex);
+        return normalizeForMerge(g, () => col);
+    }
+
+    function makeColoredSphere(r, detail, hex, sx = 1, sy = 1, sz = 1, tx = 0, ty = 0, tz = 0, rx = 0, ry = 0, rz = 0) {
+        const g = new THREE.IcosahedronGeometry(r, detail);
+        g.scale(sx, sy, sz);
+        if (rx) g.rotateX(rx);
+        if (ry) g.rotateY(ry);
+        if (rz) g.rotateZ(rz);
+        g.translate(tx, ty, tz);
+        const col = hexToLinear(hex);
+        return normalizeForMerge(g, () => col);
+    }
+
+    function createRockBoulderGeometry() {
+        const g = new THREE.IcosahedronGeometry(1.0, 1);
+        const pos = g.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+            const lump = 1.0 + Math.sin(x * 3.7 + y * 2.3) * 0.22 + Math.cos(z * 4.1 - x * 2.1) * 0.16;
+            pos.setXYZ(i, x * lump, y * 0.72 * lump, z * lump);
+        }
+        g.computeVertexNormals();
+        return g;
+    }
+
+    function createVehicleGeometries() {
+        const addWheel = (parts, x, y, z, r) => {
+            parts.push(makeColoredCyl(r, r, 1.3, 10, 0x1b1e24, x, y, z, 0, 0, Math.PI / 2));
+            parts.push(makeColoredCyl(r * 0.54, r * 0.54, 1.38, 8, 0xc8d0d8, x, y, z, 0, 0, Math.PI / 2));
+        };
+
+        const buildCar = (bodyCol, roofCol, style) => {
+            const parts = [];
+            if (style === 'van') {
+                // Classic two-tone British delivery van (24m long x 10.6m wide x 12m tall)
+                parts.push(makeColoredBox(10.4, 4.8, 22.8, bodyCol, 0, 3.8, 0));
+                parts.push(makeColoredBox(9.8, 4.6, 17.5, roofCol, 0, 8.2, -2.1));
+                parts.push(makeColoredBox(9.4, 3.4, 4.8, 0x263b4d, 0, 7.6, 6.2, -0.25, 0, 0));
+                parts.push(makeColoredBox(5.8, 2.2, 0.5, 0xd8dee6, 0, 3.4, 11.5));
+                parts.push(makeColoredBox(10.8, 1.2, 0.8, 0xbfc6ce, 0, 1.8, 11.5));
+                parts.push(makeColoredBox(10.8, 1.2, 0.8, 0xbfc6ce, 0, 1.8, -11.5));
+                parts.push(makeColoredBox(1.8, 1.4, 0.4, 0xfff5bd, -3.5, 3.8, 11.5));
+                parts.push(makeColoredBox(1.8, 1.4, 0.4, 0xfff5bd, 3.5, 3.8, 11.5));
+                parts.push(makeColoredBox(1.6, 1.4, 0.4, 0xf42834, -3.8, 3.8, -11.5));
+                parts.push(makeColoredBox(1.6, 1.4, 0.4, 0xf42834, 3.8, 3.8, -11.5));
+                for (const [wx, wz] of [[-5.1, 7.2], [5.1, 7.2], [-5.1, -6.8], [5.1, -6.8]]) {
+                    addWheel(parts, wx, 1.9, wz, 1.9);
+                }
+            } else if (style === 'estate') {
+                // Yellow British Estate Wagon with cream lower stripe (22m x 9.6m x 8.8m)
+                parts.push(makeColoredBox(9.4, 3.6, 21.4, bodyCol, 0, 3.2, 0));
+                parts.push(makeColoredBox(9.6, 1.4, 21.0, roofCol, 0, 2.4, -0.1));
+                parts.push(makeColoredBox(8.6, 3.2, 11.6, 0x24394c, 0, 6.4, -1.8));
+                parts.push(makeColoredBox(8.2, 0.8, 10.6, bodyCol, 0, 8.2, -2.0));
+                parts.push(makeColoredBox(9.8, 1.0, 0.8, 0xcad2da, 0, 1.8, 10.8));
+                parts.push(makeColoredBox(9.8, 1.0, 0.8, 0xcad2da, 0, 1.8, -10.8));
+                parts.push(makeColoredBox(1.6, 1.2, 0.4, 0xfff5bd, -3.2, 3.5, 10.8));
+                parts.push(makeColoredBox(1.6, 1.2, 0.4, 0xfff5bd, 3.2, 3.5, 10.8));
+                parts.push(makeColoredBox(1.5, 1.2, 0.4, 0xf42834, -3.3, 3.5, -10.8));
+                parts.push(makeColoredBox(1.5, 1.2, 0.4, 0xf42834, 3.3, 3.5, -10.8));
+                for (const [wx, wz] of [[-4.7, 6.8], [4.7, 6.8], [-4.7, -6.8], [4.7, -6.8]]) {
+                    addWheel(parts, wx, 1.75, wz, 1.75);
+                }
+            } else if (style === 'bubble') {
+                // Compact Bubble City Car (14.5m x 8.4m x 8.4m)
+                parts.push(makeColoredBox(8.2, 3.6, 14.0, bodyCol, 0, 3.1, 0));
+                parts.push(makeColoredBox(7.4, 3.4, 8.8, 0x24394c, 0, 6.2, -0.4));
+                parts.push(makeColoredBox(7.2, 0.9, 7.6, roofCol, 0, 8.1, -0.6));
+                parts.push(makeColoredBox(1.5, 1.3, 0.5, 0xfff5bd, -2.8, 3.4, 7.1));
+                parts.push(makeColoredBox(1.5, 1.3, 0.5, 0xfff5bd, 2.8, 3.4, 7.1));
+                parts.push(makeColoredBox(1.4, 1.1, 0.5, 0xf42834, -2.8, 3.4, -7.1));
+                parts.push(makeColoredBox(1.4, 1.1, 0.5, 0xf42834, 2.8, 3.4, -7.1));
+                for (const [wx, wz] of [[-4.0, 4.2], [4.0, 4.2], [-4.0, -4.2], [4.0, -4.2]]) {
+                    addWheel(parts, wx, 1.6, wz, 1.6);
+                }
+            } else {
+                // Classic Mini Cooper (18m x 9.2m x 8.6m)
+                parts.push(makeColoredBox(9.0, 3.6, 17.6, bodyCol, 0, 3.1, 0));
+                parts.push(makeColoredBox(8.0, 3.1, 9.8, 0x24394c, 0, 6.2, -1.0));
+                parts.push(makeColoredBox(7.8, 0.9, 9.0, roofCol, 0, 7.9, -1.2));
+                parts.push(makeColoredBox(9.4, 1.0, 0.7, 0xd0d8e0, 0, 1.8, 8.9));
+                parts.push(makeColoredBox(9.4, 1.0, 0.7, 0xd0d8e0, 0, 1.8, -8.9));
+                parts.push(makeColoredBox(1.5, 1.2, 0.4, 0xfff5bd, -3.1, 3.6, 8.9));
+                parts.push(makeColoredBox(1.5, 1.2, 0.4, 0xfff5bd, 3.1, 3.6, 8.9));
+                parts.push(makeColoredBox(1.4, 1.2, 0.4, 0xf42834, -3.1, 3.6, -8.9));
+                parts.push(makeColoredBox(1.4, 1.2, 0.4, 0xf42834, 3.1, 3.6, -8.9));
+                for (const [wx, wz] of [[-4.5, 5.2], [4.5, 5.2], [-4.5, -5.2], [4.5, -5.2]]) {
+                    addWheel(parts, wx, 1.7, wz, 1.7);
+                }
+            }
+            const merged = mergeParts(parts);
+            merged.computeVertexNormals();
+            merged.computeBoundingSphere();
+            return merged;
+        };
+
+        // Industrial yellow/orange Forklift
+        const fParts = [];
+        fParts.push(makeColoredBox(6.8, 4.4, 9.6, 0xf4b01e, 0, 3.4, -1.2));
+        fParts.push(makeColoredBox(6.4, 4.8, 4.2, 0x2f363e, 0, 7.6, -1.8));
+        fParts.push(makeColoredBox(6.8, 0.7, 6.2, 0x262c34, 0, 10.2, -1.0));
+        fParts.push(makeColoredBox(0.8, 9.2, 0.9, 0x282e36, -2.0, 5.6, 4.2));
+        fParts.push(makeColoredBox(0.8, 9.2, 0.9, 0x282e36,  2.0, 5.6, 4.2));
+        fParts.push(makeColoredBox(0.9, 0.4, 6.2, 0xaab4be, -1.6, 1.0, 7.4));
+        fParts.push(makeColoredBox(0.9, 0.4, 6.2, 0xaab4be,  1.6, 1.0, 7.4));
+        for (const [wx, wz] of [[-3.5, 2.4], [3.5, 2.4], [-3.5, -4.4], [3.5, -4.4]]) {
+            addWheel(fParts, wx, 1.5, wz, 1.5);
+        }
+        const forklift = mergeParts(fParts);
+        forklift.computeVertexNormals();
+        forklift.computeBoundingSphere();
+
+        return {
+            miniCooper: buildCar(0xd62834, 0xf4f5f7, 'mini'),
+            bubbleCar: buildCar(0x38c2b8, 0xd8e0e6, 'bubble'),
+            estateCar: buildCar(0xf0bd32, 0xf4f2e8, 'estate'),
+            deliveryVan: buildCar(0xf07822, 0xf4efe2, 'van'),
+            forklift
+        };
+    }
+
+    function createStreetPropGeometries() {
+        // 1. Arching British Street Light (pole at 0, cantilever over +X = 5.5m, total H = 22m)
+        const slParts = [];
+        slParts.push(makeColoredCyl(1.1, 1.5, 2.5, 8, 0x23352f, 0, 1.25, 0));
+        slParts.push(makeColoredCyl(0.45, 0.85, 19.5, 8, 0x2d483e, 0, 11.0, 0));
+        slParts.push(makeColoredBox(5.6, 0.65, 0.65, 0x2d483e, 2.6, 20.6, 0, 0, 0, 0.14));
+        slParts.push(makeColoredBox(2.2, 0.85, 1.5, 0x23352f, 5.2, 21.1, 0));
+        slParts.push(makeColoredBox(1.8, 0.55, 1.2, 0xfff4b8, 5.2, 20.5, 0));
+        const streetLight = mergeParts(slParts);
+
+        // 2. Cantilever Traffic Light Mast + Dark Signal Head Housing (arm overhangs +X = 7.5m, head centered at X=6.2, Y=15.5)
+        const tlParts = [];
+        tlParts.push(makeColoredCyl(0.85, 1.15, 18.0, 8, 0x353c44, 0, 9.0, 0));
+        tlParts.push(makeColoredBox(8.2, 0.75, 0.75, 0x353c44, 4.0, 17.6, 0));
+        tlParts.push(makeColoredBox(2.2, 6.4, 2.0, 0x1c2026, 6.4, 15.2, 0));
+        tlParts.push(makeColoredBox(2.5, 0.35, 2.4, 0x14171c, 6.4, 18.4, 0));
+        const trafficLight = mergeParts(tlParts);
+
+        // 3. Striped Belisha Crossing Beacon
+        const bbParts = [];
+        for (let s = 0; s < 6; s++) {
+            bbParts.push(makeColoredCyl(0.42, 0.42, 1.6, 8, (s % 2 === 0) ? 0x1e2228 : 0xf4f6f8, 0, 0.8 + s * 1.6, 0));
+        }
+        bbParts.push(makeColoredSphere(1.15, 1, 0xffaa18, 1, 1, 1, 0, 10.6, 0));
+        const belishaBeacon = mergeParts(bbParts);
+
+        // 4. Striped Orange/White Traffic Cone
+        const tcParts = [];
+        tcParts.push(makeColoredBox(2.4, 0.45, 2.4, 0x22262e, 0, 0.22, 0));
+        tcParts.push(makeColoredCyl(0.65, 1.05, 1.6, 8, 0xff5a18, 0, 1.1, 0));
+        tcParts.push(makeColoredCyl(0.44, 0.65, 1.1, 8, 0xf6f8fa, 0, 2.45, 0));
+        tcParts.push(makeColoredCyl(0.18, 0.44, 1.2, 8, 0xff5a18, 0, 3.6, 0));
+        const trafficCone = mergeParts(tcParts);
+
+        // 5. Red K6 British Telephone Box (6.4 x 15.6 x 6.4m)
+        const kbParts = [];
+        kbParts.push(makeColoredBox(6.8, 0.8, 6.8, 0x22262c, 0, 0.4, 0));
+        kbParts.push(makeColoredBox(6.2, 12.6, 6.2, 0xd41c24, 0, 7.1, 0));
+        kbParts.push(makeColoredSphere(3.1, 1, 0xd41c24, 1.0, 0.65, 1.0, 0, 13.6, 0));
+        kbParts.push(makeColoredBox(4.2, 9.2, 6.35, 0x243b4d, 0, 7.4, 0));
+        kbParts.push(makeColoredBox(6.35, 9.2, 4.2, 0x243b4d, 0, 7.4, 0));
+        kbParts.push(makeColoredBox(4.6, 0.5, 6.45, 0xd41c24, 0, 7.4, 0));
+        kbParts.push(makeColoredBox(4.6, 0.5, 6.45, 0xd41c24, 0, 10.2, 0));
+        const phoneBox = mergeParts(kbParts);
+
+        // 6. Crimson Royal Mail Pillar Postbox
+        const pbParts = [];
+        pbParts.push(makeColoredCyl(2.2, 2.4, 1.4, 10, 0x20242a, 0, 0.7, 0));
+        pbParts.push(makeColoredCyl(1.9, 1.9, 6.8, 10, 0xc91a22, 0, 4.8, 0));
+        pbParts.push(makeColoredSphere(2.05, 1, 0xc91a22, 1.0, 0.65, 1.0, 0, 8.4, 0));
+        pbParts.push(makeColoredBox(1.8, 0.5, 0.6, 0x1a1d22, 0, 6.9, 1.85));
+        const postBox = mergeParts(pbParts);
+
+        // 7. Wooden Picnic Table & Village Noticeboard & Green Litter Bin
+        const ptParts = [];
+        ptParts.push(makeColoredBox(10.0, 0.8, 5.2, 0xa8764c, 0, 4.2, 0));
+        ptParts.push(makeColoredBox(10.0, 0.7, 2.0, 0x9c6c44, 0, 2.4, -3.6));
+        ptParts.push(makeColoredBox(10.0, 0.7, 2.0, 0x9c6c44, 0, 2.4,  3.6));
+        ptParts.push(makeColoredBox(1.0, 4.4, 6.8, 0x724e30, -3.4, 2.2, 0));
+        ptParts.push(makeColoredBox(1.0, 4.4, 6.8, 0x724e30,  3.4, 2.2, 0));
+        const picnicTable = mergeParts(ptParts);
+
+        const nbParts = [];
+        nbParts.push(makeColoredBox(0.9, 9.0, 0.9, 0x6f4a2e, -3.8, 4.5, 0));
+        nbParts.push(makeColoredBox(0.9, 9.0, 0.9, 0x6f4a2e,  3.8, 4.5, 0));
+        nbParts.push(makeColoredBox(9.2, 5.2, 0.8, 0x91643c, 0, 6.6, 0));
+        nbParts.push(makeColoredBox(7.8, 3.8, 0.95, 0xe8d9b4, 0, 6.6, 0));
+        nbParts.push(makeColoredBox(10.2, 1.6, 2.8, 0x7b5332, 0, 9.8, 0));
+        const noticeBoard = mergeParts(nbParts);
+
+        const lbParts = [];
+        lbParts.push(makeColoredBox(3.4, 5.0, 3.4, 0x26593a, 0, 2.5, 0));
+        lbParts.push(makeColoredBox(3.8, 1.4, 3.8, 0x1e472e, 0, 5.6, 0));
+        const litterBin = mergeParts(lbParts);
+
+        const all = { streetLight, trafficLight, belishaBeacon, trafficCone, phoneBox, postBox, picnicTable, noticeBoard, litterBin };
+        for (const g of Object.values(all)) {
+            g.computeVertexNormals();
+            g.computeBoundingSphere();
+        }
+        return all;
+    }
+
+    function createDormouseStatueGeometry() {
+        // Faceted metallic silver Dormouse sculpture (scaled cleanly ~1.0 units along Z)
+        const parts = [];
+        const addPart = (geo, sx, sy, sz, tx, ty, tz, rx = 0, ry = 0, rz = 0) => {
+            const g = geo.index ? geo.toNonIndexed() : geo.clone();
+            if (geo !== g) geo.dispose();
+            g.scale(sx, sy, sz);
+            if (rx) g.rotateX(rx);
+            if (ry) g.rotateY(ry);
+            if (rz) g.rotateZ(rz);
+            g.translate(tx, ty, tz);
+            if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+            g.computeVertexNormals();
+            parts.push(g);
+        };
+
+        // Plump arched body
+        addPart(new THREE.IcosahedronGeometry(0.46, 1), 0.82, 0.72, 1.15, 0, 0.34, -0.04, 0.14, 0, 0);
+        // Sculpted head + tapered nose
+        addPart(new THREE.IcosahedronGeometry(0.32, 1), 0.78, 0.74, 1.05, 0, 0.35, 0.44, 0.18, 0, 0);
+        addPart(new THREE.ConeGeometry(0.18, 0.36, 6), 1.0, 1.0, 0.9, 0, 0.25, 0.70, Math.PI * 0.56, 0, 0);
+        // Large rounded dormer ears
+        addPart(new THREE.IcosahedronGeometry(0.17, 1), 0.92, 0.98, 0.45, -0.22, 0.54, 0.36, -0.22, 0.35, 0.32);
+        addPart(new THREE.IcosahedronGeometry(0.17, 1), 0.92, 0.98, 0.45,  0.22, 0.54, 0.36, -0.22, -0.35, -0.32);
+        // Tucked feet & forepaws
+        for (const [fx, fz] of [[-0.24, 0.36], [0.24, 0.36], [-0.28, -0.28], [0.28, -0.28]]) {
+            addPart(new THREE.IcosahedronGeometry(0.11, 0), 0.8, 0.55, 1.4, fx, 0.06, fz);
+        }
+        // Long faceted curved tail wrapping smoothly beside left flank
+        const tailPts = [
+            [0.00, 0.12, -0.52], [-0.14, 0.09, -0.74], [-0.38, 0.08, -0.82],
+            [-0.58, 0.09, -0.70], [-0.66, 0.10, -0.45], [-0.60, 0.12, -0.18]
+        ];
+        for (let i = 0; i < tailPts.length - 1; i++) {
+            const p0 = tailPts[i], p1 = tailPts[i + 1];
+            const mx = (p0[0] + p1[0]) * 0.5, my = (p0[1] + p1[1]) * 0.5, mz = (p0[2] + p1[2]) * 0.5;
+            const len = Math.hypot(p1[0] - p0[0], p1[2] - p0[2]);
+            const ang = Math.atan2(p1[0] - p0[0], p1[2] - p0[2]);
+            const r = 0.065 - i * 0.007;
+            addPart(new THREE.CylinderGeometry(r * 0.85, r, len * 1.15, 6), 1, 1, 1, mx, my, mz, Math.PI / 2, ang, 0);
+        }
+
+        const bodyGeo = mergeParts(parts);
+        bodyGeo.computeVertexNormals();
+        bodyGeo.computeBoundingSphere();
+
+        // Dark obsidian eyes sitting proud of cheekbones
+        const eyeParts = [
+            makeColoredSphere(0.055, 0, 0x161a22, 1, 1, 1, -0.20, 0.38, 0.58),
+            makeColoredSphere(0.055, 0, 0x161a22, 1, 1, 1,  0.20, 0.38, 0.58)
+        ];
+        const eyeGeo = mergeParts(eyeParts);
+        eyeGeo.computeBoundingSphere();
+
+        return { bodyGeo, eyeGeo };
+    }
+
+    function createPlaygroundGeometries() {
+        // 1. Double A-Frame Swing Set (24m wide x 17m tall)
+        const sw = [];
+        sw.push(makeColoredCyl(0.5, 0.7, 17.5, 6, 0x848c94, -10.0, 8.2, -3.5, 0.22, 0, 0));
+        sw.push(makeColoredCyl(0.5, 0.7, 17.5, 6, 0x848c94, -10.0, 8.2,  3.5, -0.22, 0, 0));
+        sw.push(makeColoredCyl(0.5, 0.7, 17.5, 6, 0x848c94,  10.0, 8.2, -3.5, 0.22, 0, 0));
+        sw.push(makeColoredCyl(0.5, 0.7, 17.5, 6, 0x848c94,  10.0, 8.2,  3.5, -0.22, 0, 0));
+        sw.push(makeColoredCyl(0.6, 0.6, 22.0, 8, 0xe8323c, 0, 16.5, 0, 0, 0, Math.PI / 2));
+        for (const sx of [-4.5, 4.5]) {
+            sw.push(makeColoredBox(0.3, 12.2, 0.3, 0xcad2da, sx - 1.5, 10.2, 0));
+            sw.push(makeColoredBox(0.3, 12.2, 0.3, 0xcad2da, sx + 1.5, 10.2, 0));
+            sw.push(makeColoredBox(3.6, 0.7, 1.8, 0xa86c3c, sx, 3.8, 0));
+        }
+
+        // 2. Slide Tower with Striped Canopy & Yellow Chute
+        const sl = [];
+        for (const [px, pz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) {
+            sl.push(makeColoredBox(1.1, 17.5, 1.1, 0x2674cc, px, 8.75, pz));
+        }
+        sl.push(makeColoredBox(9.2, 1.2, 9.2, 0xb8804c, 0, 9.5, 0));
+        // Colorful striped pyramid tower roof
+        sl.push(makeColoredBox(10.2, 2.2, 10.2, 0xf23842, 0, 17.6, 0));
+        sl.push(makeColoredBox(6.8, 2.0, 6.8, 0xf4c824, 0, 19.4, 0));
+        sl.push(makeColoredBox(3.2, 1.8, 3.2, 0x2688e4, 0, 21.0, 0));
+        // Blue stairs (-X) & bright yellow slide chute (+X)
+        for (let st = 0; st < 5; st++) {
+            sl.push(makeColoredBox(1.8, 0.7, 5.2, 0x3888d8, -4.6 - (4 - st) * 1.4, 1.6 + st * 1.8, 0));
+        }
+        sl.push(makeColoredBox(15.5, 1.2, 4.8, 0xf4c822, 10.5, 5.2, 0, 0, 0, -0.56));
+        sl.push(makeColoredBox(3.2, 1.0, 4.8, 0xf4c822, 17.8, 0.9, 0));
+
+        // 3. Colorful Spinning Roundabout
+        const rb = [];
+        rb.push(makeColoredCyl(7.2, 7.2, 1.2, 12, 0x287cd8, 0, 0.8, 0));
+        rb.push(makeColoredBox(13.8, 0.4, 3.2, 0xf4c824, 0, 1.5, 0));
+        rb.push(makeColoredBox(3.2, 0.4, 13.8, 0xf23842, 0, 1.55, 0));
+        rb.push(makeColoredCyl(0.55, 0.55, 5.2, 8, 0x808c96, 0, 3.4, 0));
+        rb.push(makeColoredCyl(3.8, 3.8, 0.5, 10, 0xe8323c, 0, 5.6, 0));
+
+        // 4. Climbing Monkey Bars
+        const mb = [];
+        for (const [px, pz] of [[-8.5, -3.5], [8.5, -3.5], [-8.5, 3.5], [8.5, 3.5]]) {
+            mb.push(makeColoredCyl(0.55, 0.65, 12.0, 6, 0x7c8690, px, 6.0, pz));
+        }
+        mb.push(makeColoredBox(17.5, 0.8, 0.8, 0x7c8690, 0, 11.8, -3.5));
+        mb.push(makeColoredBox(17.5, 0.8, 0.8, 0x7c8690, 0, 11.8,  3.5));
+        const rCols = [0xf23842, 0xf48c22, 0xf4c824, 0x45b858, 0x2688e4];
+        for (let b = 0; b < 7; b++) {
+            mb.push(makeColoredBox(0.7, 0.6, 7.2, rCols[b % rCols.length], -6.6 + b * 2.2, 11.8, 0));
+        }
+
+        // 5. Playground Seesaw + Duck Spring Rider
+        const ss = [];
+        ss.push(makeColoredBox(2.4, 3.2, 3.2, 0xf4c824, 0, 1.6, 0));
+        ss.push(makeColoredBox(15.0, 0.9, 2.2, 0x2890e8, 0, 3.6, 0, 0, 0, 0.16));
+        ss.push(makeColoredBox(0.6, 1.8, 2.2, 0xe8323c, -5.8, 3.5, 0));
+        ss.push(makeColoredBox(0.6, 1.8, 2.2, 0xe8323c,  5.8, 5.4, 0));
+
+        const dr = [];
+        dr.push(makeColoredCyl(0.8, 1.0, 2.4, 8, 0x9aa4ae, 0, 1.2, 0));
+        dr.push(makeColoredSphere(2.0, 0, 0xf4c424, 1.0, 0.85, 1.35, 0, 3.4, 0));
+        dr.push(makeColoredSphere(1.2, 0, 0xf4c424, 1.0, 1.0, 1.0, 0, 5.2, 1.6));
+        dr.push(makeColoredBox(1.2, 0.6, 1.4, 0xf07822, 0, 4.9, 2.8));
+
+        // 6. Rainbow Playground Picket Fence (10m span along X)
+        const cf = [];
+        cf.push(makeColoredBox(10.0, 0.5, 0.4, 0xa8764c, 0, 1.8, 0));
+        cf.push(makeColoredBox(10.0, 0.5, 0.4, 0xa8764c, 0, 4.0, 0));
+        const fenceCols = [0xf23842, 0xf4c824, 0x2688e4, 0x45b858, 0xf48c22];
+        for (let k = 0; k < 8; k++) {
+            cf.push(makeColoredBox(0.9, 5.2, 0.5, fenceCols[k % fenceCols.length], -4.375 + k * 1.25, 2.6, 0));
+        }
+
+        const out = {
+            swingSet: mergeParts(sw),
+            slideTower: mergeParts(sl),
+            roundabout: mergeParts(rb),
+            monkeyBars: mergeParts(mb),
+            seesaw: mergeParts(ss),
+            duckRider: mergeParts(dr),
+            colorFence: mergeParts(cf)
+        };
+        for (const g of Object.values(out)) {
+            g.computeVertexNormals();
+            g.computeBoundingSphere();
+        }
+        return out;
+    }
+
+    function createFootballAndIndustrialGeometries() {
+        // 1. White Football Goalpost (22m wide along X, 8.4m tall, 6m deep -Z)
+        const gp = [];
+        gp.push(makeColoredCyl(0.45, 0.45, 8.4, 8, 0xf8f9fa, -11.0, 4.2, 0));
+        gp.push(makeColoredCyl(0.45, 0.45, 8.4, 8, 0xf8f9fa,  11.0, 4.2, 0));
+        gp.push(makeColoredCyl(0.45, 0.45, 22.8, 8, 0xf8f9fa, 0, 8.4, 0, 0, 0, Math.PI / 2));
+        // Rear net support frame
+        gp.push(makeColoredCyl(0.28, 0.28, 6.0, 6, 0xd4dbe2, -11.0, 0.3, -3.0, Math.PI / 2, 0, 0));
+        gp.push(makeColoredCyl(0.28, 0.28, 6.0, 6, 0xd4dbe2,  11.0, 0.3, -3.0, Math.PI / 2, 0, 0));
+        gp.push(makeColoredCyl(0.28, 0.28, 22.4, 6, 0xd4dbe2, 0, 0.3, -6.0, 0, 0, Math.PI / 2));
+        gp.push(makeColoredBox(0.3, 10.2, 0.3, 0xd4dbe2, -11.0, 4.2, -3.0, 0.64, 0, 0));
+        gp.push(makeColoredBox(0.3, 10.2, 0.3, 0xd4dbe2,  11.0, 4.2, -3.0, 0.64, 0, 0));
+
+        // 2. Tall Stadium Floodlight Pylon (54m tall!)
+        const fl = [];
+        fl.push(makeColoredCyl(0.9, 1.8, 52.0, 8, 0x76808a, 0, 26.0, 0));
+        fl.push(makeColoredBox(16.0, 1.4, 1.6, 0x5c6670, 0, 52.2, 0));
+        fl.push(makeColoredBox(14.6, 6.2, 2.2, 0x384048, 0, 55.2, 0));
+        fl.push(makeColoredBox(13.2, 4.8, 2.6, 0xfffce6, 0, 55.2, 0.4));
+
+        // 3. Chain-Link Industrial Fence Section (20m wide along X, 9m tall)
+        const cf = [];
+        for (const px of [-9.8, 0, 9.8]) {
+            cf.push(makeColoredCyl(0.45, 0.55, 9.4, 6, 0x78828c, px, 4.7, 0));
+        }
+        cf.push(makeColoredBox(20.0, 0.45, 0.45, 0x86909a, 0, 8.8, 0));
+        cf.push(makeColoredBox(20.0, 0.45, 0.45, 0x86909a, 0, 4.5, 0));
+        cf.push(makeColoredBox(20.0, 0.45, 0.45, 0x86909a, 0, 0.4, 0));
+        for (let d = -8.5; d <= 8.5; d += 2.8) {
+            cf.push(makeColoredBox(0.3, 8.6, 0.25, 0x9aa4ae, d, 4.6, 0));
+        }
+
+        // 4. Industrial Silver Water Tower (74m tall!)
+        const wt = [];
+        for (const [lx, lz, rz, rx] of [[-9, -9, -0.14, 0.14], [9, -9, 0.14, 0.14], [-9, 9, -0.14, -0.14], [9, 9, 0.14, -0.14]]) {
+            wt.push(makeColoredCyl(1.1, 1.4, 52.0, 6, 0x7a848e, lx * 0.78, 26.0, lz * 0.78, rx, 0, rz));
+        }
+        wt.push(makeColoredCyl(14.5, 13.8, 20.0, 12, 0xc2cad2, 0, 58.0, 0));
+        wt.push(makeColoredCyl(15.2, 15.2, 1.4, 12, 0x9aa4ae, 0, 49.0, 0));
+        wt.push(makeColoredCyl(0.8, 15.4, 9.0, 12, 0xa8b2bc, 0, 72.5, 0));
+
+        // 5. Football Pitch Lines Overlay Canvas Texture
+        const pCvs = document.createElement('canvas');
+        pCvs.width = 1024;
+        pCvs.height = 512;
+        const ctx = pCvs.getContext('2d');
+        ctx.clearRect(0, 0, 1024, 512);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.lineWidth = 7;
+        // Outer pitch boundary (padding 36px X, 28px Y)
+        ctx.strokeRect(36, 28, 952, 456);
+        // Halfway line + center circle
+        ctx.beginPath(); ctx.moveTo(512, 28); ctx.lineTo(512, 484); ctx.stroke();
+        ctx.beginPath(); ctx.arc(512, 256, 72, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(512, 256, 7, 0, Math.PI * 2); ctx.fill();
+        // Left & Right 18-yard + 6-yard penalty areas
+        ctx.strokeRect(36, 124, 148, 264);
+        ctx.strokeRect(840, 124, 148, 264);
+        ctx.strokeRect(36, 186, 56, 140);
+        ctx.strokeRect(932, 186, 56, 140);
+        ctx.beginPath(); ctx.arc(146, 256, 54, -0.78, 0.78); ctx.stroke();
+        ctx.beginPath(); ctx.arc(878, 256, 54, Math.PI - 0.78, Math.PI + 0.78); ctx.stroke();
+        const pitchTex = new THREE.CanvasTexture(pCvs);
+        pitchTex.colorSpace = THREE.SRGBColorSpace;
+        const pitchLinesMat = new THREE.MeshBasicMaterial({
+            map: pitchTex,
+            transparent: true,
+            alphaTest: 0.15,
+            depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2
+        });
+
+        const makeSignMat = (label, bg, fg, w = 512, h = 128) => {
+            const c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            const g = c.getContext('2d');
+            g.fillStyle = bg;
+            g.fillRect(0, 0, w, h);
+            g.strokeStyle = '#ffffff';
+            g.lineWidth = 8;
+            g.strokeRect(4, 4, w - 8, h - 8);
+            g.fillStyle = fg;
+            g.textAlign = 'center';
+            g.textBaseline = 'middle';
+            g.font = 'bold 64px sans-serif';
+            g.fillText(label, w / 2, h / 2);
+            const t = new THREE.CanvasTexture(c);
+            t.colorSpace = THREE.SRGBColorSpace;
+            return new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0.08 });
+        };
+
+        const out = {
+            goalPost: mergeParts(gp),
+            floodlight: mergeParts(fl),
+            chainFence: mergeParts(cf),
+            waterTower: mergeParts(wt),
+            pitchOverlayGeo: new THREE.PlaneGeometry(188, 114),
+            pitchLinesMat,
+            signDepotMat: makeSignMat('DEPOT', '#e5a824', '#1b2028'),
+            signMfgMat: makeSignMat('QUACK MFG', '#285680', '#ffffff'),
+            signUnitMat: makeSignMat('UNIT 1  /  UNIT 2', '#f0f2f5', '#1d242e'),
+            signPitchGeo: new THREE.PlaneGeometry(34, 9.5)
+        };
+        out.goalPost.computeVertexNormals(); out.goalPost.computeBoundingSphere();
+        out.floodlight.computeVertexNormals(); out.floodlight.computeBoundingSphere();
+        out.chainFence.computeVertexNormals(); out.chainFence.computeBoundingSphere();
+        out.waterTower.computeVertexNormals(); out.waterTower.computeBoundingSphere();
+        out.pitchOverlayGeo.rotateX(-Math.PI / 2);
+        return out;
+    }
+
     function createStoneBridgeGeometries() {
         // Span X: -104m to +104m meeting the 7.2m embankment/towpath cleanly; arch crown Y: 36m, deck Y: 41.5m
         const shape = new THREE.Shape();
@@ -576,13 +1064,13 @@
             this.fillLight = null;
 
             this.waterMat = null;
+            this.riverbedMat = null;
             this.waterMesh = null;
-            this.waterfallMat = null;
             this.surfaceGroup = new THREE.Group();
-            this.waterfallsGroup = new THREE.Group();
             this.bridgesGroup = new THREE.Group();
             this.sidingsGroup = new THREE.Group();
             this.sceneryGroup = new THREE.Group();
+            this.trafficGroup = new THREE.Group();
             this.cloudsGroup = new THREE.Group();
             this.startGateGroup = new THREE.Group();
             this.finishGateGroup = new THREE.Group();
@@ -591,8 +1079,12 @@
             this.materials = {};
             this.bridgeGeos = null;
             this.sidingSharedGeos = null;
+            this.vehicleAssets = null;
+            this.zoneAssets = null;
             this.bridgeZPositions = [1150, 2550, 4420];
             this.cloudItems = [];
+            this.trafficItems = [];
+            this.trafficLights = [];
 
             this.lilyPadTemplate = null;
             this.reedTemplate = null;
@@ -622,10 +1114,10 @@
 
             landscapeGroup.add(
                 this.surfaceGroup,
-                this.waterfallsGroup,
                 this.bridgesGroup,
                 this.sidingsGroup,
                 this.sceneryGroup,
+                this.trafficGroup,
                 this.cloudsGroup,
                 this.startGateGroup,
                 this.finishGateGroup
@@ -635,7 +1127,7 @@
             this.createSkyDome();
             this.createProceduralIBL();
             this.createWaterMaterial();
-            this.createWaterfallMaterial();
+            this.createRiverbedMaterial();
             this.createTemplates();
             this.waterFX = new WaterFXSystem(scene);
         }
@@ -646,9 +1138,9 @@
                 : 4;
             const loader = new THREE.TextureLoader();
 
-            const loadTex = (url, rx = 1, ry = 1, isSRGB = true) => {
+            const loadTex = (url, rx = 1, ry = 1, isSRGB = true, clampX = false) => {
                 const tex = loader.load(url);
-                tex.wrapS = THREE.RepeatWrapping;
+                tex.wrapS = clampX ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
                 tex.wrapT = THREE.RepeatWrapping;
                 tex.repeat.set(rx, ry);
                 if (isSRGB) tex.colorSpace = THREE.SRGBColorSpace;
@@ -667,6 +1159,8 @@
             this.textures.meadowPlain = loadTex('images/textures/meadow-grass.jpg', 1, 1, true);
             this.textures.towpath = loadTex('images/textures/cobble-towpath.jpg', 1, 1, true);
             this.textures.cliffStrata = loadTex('images/textures/cliff-strata.jpg', 1, 1, true);
+            this.textures.asphaltRoad = loadTex('images/textures/asphalt-road.jpg', 1, 1, true, true);
+            this.textures.riverbedPebbles = loadTex('images/textures/riverbed-pebbles.jpg', 1, 1, true);
 
             // Tangent-space normal maps (linear NoColorSpace)
             this.textures.brickNormal = loadTex('images/textures/british-brick-normal.jpg', 1, 1, false);
@@ -677,6 +1171,10 @@
             this.textures.timberNormal = loadTex('images/textures/timber-bank-normal.jpg', 1, 1, false);
             this.textures.towpathNormal = loadTex('images/textures/cobble-towpath-normal.jpg', 1, 1, false);
             this.textures.cliffStrataNormal = loadTex('images/textures/cliff-strata-normal.jpg', 1, 1, false);
+            this.textures.meadowGrassNormal = loadTex('images/textures/meadow-grass-normal.jpg', 1, 1, false);
+            this.textures.asphaltRoadNormal = loadTex('images/textures/asphalt-road-normal.jpg', 1, 1, false, true);
+            this.textures.riverbedPebblesNormal = loadTex('images/textures/riverbed-pebbles-normal.jpg', 1, 1, false);
+            this.textures.waterNormal = loadTex('images/textures/water-normal.jpg', 1, 1, false);
 
             // Crisp architectural & foliage canvas textures
             this.textures.windowSash = createWindowSashTexture(maxAniso);
@@ -721,7 +1219,7 @@
             this.materials.stone = new THREE.MeshStandardMaterial({
                 map: this.textures.stone,
                 normalMap: this.textures.stoneNormal,
-                normalScale: new THREE.Vector2(0.90, 0.90),
+                normalScale: new THREE.Vector2(0.95, 0.95),
                 roughness: 0.86,
                 metalness: 0.02,
                 envMapIntensity: 0.25
@@ -734,7 +1232,7 @@
                 metalness: 0.02,
                 envMapIntensity: 0.25
             });
-            this.materials.woodTrim = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.04, envMapIntensity: 0.25 });
+            this.materials.woodTrim = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.76, metalness: 0.04, envMapIntensity: 0.25 });
             this.materials.windowSash = new THREE.MeshStandardMaterial({
                 map: this.textures.windowSash,
                 color: 0xffffff,
@@ -764,13 +1262,23 @@
             this.materials.towpath = new THREE.MeshStandardMaterial({
                 map: this.textures.towpath,
                 normalMap: this.textures.towpathNormal,
-                normalScale: new THREE.Vector2(0.75, 0.75),
-                roughness: 0.90,
+                normalScale: new THREE.Vector2(0.80, 0.80),
+                roughness: 0.88,
                 metalness: 0.02,
                 envMapIntensity: 0.22
             });
             this.materials.meadow = new THREE.MeshStandardMaterial({
+                map: this.textures.meadowPlain,
+                normalMap: this.textures.meadowGrassNormal,
+                normalScale: new THREE.Vector2(0.65, 0.65),
+                roughness: 0.92,
+                metalness: 0.02,
+                envMapIntensity: 0.20
+            });
+            this.materials.pitchTurf = new THREE.MeshStandardMaterial({
                 map: this.textures.meadow,
+                normalMap: this.textures.meadowGrassNormal,
+                normalScale: new THREE.Vector2(0.45, 0.45),
                 roughness: 0.90,
                 metalness: 0.02,
                 envMapIntensity: 0.22
@@ -778,17 +1286,57 @@
             this.materials.cliffStrata = new THREE.MeshStandardMaterial({
                 map: this.textures.cliffStrata,
                 normalMap: this.textures.cliffStrataNormal,
-                normalScale: new THREE.Vector2(0.95, 0.95),
-                roughness: 0.90,
+                normalScale: new THREE.Vector2(1.35, 1.35),
+                roughness: 0.92,
                 metalness: 0.02,
                 envMapIntensity: 0.18
             });
             this.materials.grassLip = new THREE.MeshStandardMaterial({
                 map: this.textures.meadowPlain,
-                color: 0x8ae05a,
+                normalMap: this.textures.meadowGrassNormal,
+                normalScale: new THREE.Vector2(0.65, 0.65),
+                color: 0x9ce868,
                 roughness: 0.86,
                 metalness: 0.02,
                 envMapIntensity: 0.22
+            });
+            this.materials.asphalt = new THREE.MeshStandardMaterial({
+                map: this.textures.asphaltRoad,
+                normalMap: this.textures.asphaltRoadNormal,
+                normalScale: new THREE.Vector2(0.75, 0.75),
+                roughness: 0.82,
+                metalness: 0.04,
+                envMapIntensity: 0.25
+            });
+            this.materials.plainTarmac = new THREE.MeshStandardMaterial({
+                color: 0x3b4048,
+                normalMap: this.textures.asphaltRoadNormal,
+                normalScale: new THREE.Vector2(0.45, 0.45),
+                roughness: 0.86,
+                metalness: 0.04,
+                envMapIntensity: 0.24
+            });
+            this.materials.chromeSculpture = new THREE.MeshStandardMaterial({
+                color: 0xdce4ee,
+                metalness: 0.88,
+                roughness: 0.16,
+                flatShading: true,
+                envMapIntensity: 1.45
+            });
+            this.materials.vertexColorPbr = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                vertexColors: true,
+                roughness: 0.50,
+                metalness: 0.14,
+                envMapIntensity: 0.65
+            });
+            this.materials.corrugatedMetal = new THREE.MeshStandardMaterial({
+                color: 0xffffff,
+                normalMap: this.textures.timberNormal,
+                normalScale: new THREE.Vector2(0.65, 0.65),
+                roughness: 0.58,
+                metalness: 0.25,
+                envMapIntensity: 0.55
             });
             this.materials.hills = new THREE.MeshStandardMaterial({
                 vertexColors: true,
@@ -915,14 +1463,96 @@
             }
         }
 
-        createWaterMaterial() {
-            this.waterMat = new THREE.ShaderMaterial({
+        createRiverbedMaterial() {
+            this.riverbedMat = new THREE.ShaderMaterial({
                 fog: false,
                 uniforms: {
                     uTime: { value: 0 },
+                    uPebbleMap: { value: this.textures.riverbedPebbles },
                     uShallowColor: { value: new THREE.Color(0x3bd8d8) },
-                    uDeepColor: { value: new THREE.Color(0x1384b6) },
+                    uDeepColor: { value: new THREE.Color(0x0b5b84) },
+                    uFogColor: { value: new THREE.Color(0xaedfff) },
+                    uFogNear: { value: 680.0 },
+                    uFogFar: { value: 3100.0 }
+                },
+                vertexShader: `
+                    varying vec2 vUv;
+                    varying vec3 vWorldPos;
+                    varying float vViewDist;
+                    void main() {
+                        vUv = uv;
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vWorldPos = wp.xyz;
+                        vec4 mvPos = viewMatrix * wp;
+                        vViewDist = -mvPos.z;
+                        gl_Position = projectionMatrix * mvPos;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    uniform sampler2D uPebbleMap;
+                    uniform vec3 uShallowColor;
+                    uniform vec3 uDeepColor;
+                    uniform vec3 uFogColor;
+                    uniform float uFogNear;
+                    uniform float uFogFar;
+
+                    varying vec2 vUv;
+                    varying vec3 vWorldPos;
+                    varying float vViewDist;
+
+                    float causticPattern(vec2 p, float t) {
+                        vec2 uv1 = p * 0.24 + vec2(t * 0.14, -t * 0.22);
+                        vec2 uv2 = p * 0.36 + vec2(-t * 0.18, -t * 0.15);
+                        float c1 = sin(uv1.x * 4.2 + sin(uv1.y * 3.8 + t)) * cos(uv1.y * 4.5 + cos(uv1.x * 3.4 - t));
+                        float c2 = sin(uv2.x * 5.0 - cos(uv2.y * 4.4)) * sin(uv2.y * 4.8 + sin(uv2.x * 4.1));
+                        float net = abs(c1 + c2);
+                        return smoothstep(0.45, 0.02, net);
+                    }
+
+                    void main() {
+                        vec2 pebbleUv = vWorldPos.xz / 22.0;
+                        vec3 pebbles = texture2D(uPebbleMap, pebbleUv).rgb;
+
+                        float edgeDist = min(vUv.x, 1.0 - vUv.x);
+                        float depthT = smoothstep(0.0, 0.35, edgeDist);
+
+                        // Dual-layer animated sunlight caustics dancing on shallow/mid pebble floor
+                        float cVal = causticPattern(vWorldPos.xz, uTime);
+                        vec3 causticLight = mix(vec3(0.55, 0.92, 0.96), vec3(0.95, 1.0, 0.90), 0.5) * cVal * (0.48 - depthT * 0.22);
+
+                        // Beer-Lambert underwater depth absorption tint
+                        vec3 absorb = mix(uShallowColor * 0.85, uDeepColor * 0.65, depthT);
+                        vec3 col = mix(pebbles * 1.15, pebbles * absorb * 1.65, 0.28 + depthT * 0.52) + causticLight;
+
+                        // Ambient occlusion darker near vertical timber retaining pilings
+                        float bankAO = smoothstep(0.0, 0.08, edgeDist);
+                        col *= mix(0.58, 1.0, bankAO);
+
+                        gl_FragColor = vec4(col, 1.0);
+                        #include <tonemapping_fragment>
+                        #include <colorspace_fragment>
+
+                        float fogFactor = smoothstep(uFogNear, uFogFar, vViewDist);
+                        vec3 fogOut = linearToOutputTexel(vec4(uFogColor, 1.0)).rgb;
+                        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogOut, clamp(fogFactor, 0.0, 1.0));
+                    }
+                `
+            });
+        }
+
+        createWaterMaterial() {
+            this.waterMat = new THREE.ShaderMaterial({
+                transparent: true,
+                depthWrite: false,
+                fog: false,
+                uniforms: {
+                    uTime: { value: 0 },
+                    uWaterNormal: { value: this.textures.waterNormal },
+                    uShallowColor: { value: new THREE.Color(0x28c7d8) },
+                    uDeepColor: { value: new THREE.Color(0x0c6ea8) },
                     uSkyColor: { value: new THREE.Color(0x7fd2ff) },
+                    uSkyTopColor: { value: new THREE.Color(0x1b7be0) },
                     uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
                     uSunColor: { value: new THREE.Color(0xfff8e2) },
                     uFogColor: { value: new THREE.Color(0xaedfff) },
@@ -939,10 +1569,10 @@
                     void main() {
                         vUv = uv;
                         vec3 pos = position;
-                        float bankTaper = smoothstep(0.0, 0.09, uv.x) * smoothstep(1.0, 0.91, uv.x);
-                        float w1 = sin(pos.z * 0.085 - uTime * 2.45 + pos.x * 0.04) * 0.25;
-                        float w2 = cos(pos.x * 0.135 + pos.z * 0.055 - uTime * 1.90) * 0.16;
-                        float w3 = sin((pos.x - pos.z) * 0.115 + uTime * 1.60) * 0.09;
+                        float bankTaper = smoothstep(0.0, 0.08, uv.x) * smoothstep(1.0, 0.92, uv.x);
+                        float w1 = sin(pos.z * 0.080 - uTime * 2.15 + pos.x * 0.045) * 0.22;
+                        float w2 = cos(pos.x * 0.130 + pos.z * 0.052 - uTime * 1.75) * 0.14;
+                        float w3 = sin((pos.x - pos.z) * 0.110 + uTime * 1.45) * 0.08;
                         float disp = (w1 + w2 + w3) * bankTaper;
                         pos.y += disp;
                         vWaveHeight = disp;
@@ -956,9 +1586,11 @@
                 `,
                 fragmentShader: `
                     uniform float uTime;
+                    uniform sampler2D uWaterNormal;
                     uniform vec3 uShallowColor;
                     uniform vec3 uDeepColor;
                     uniform vec3 uSkyColor;
+                    uniform vec3 uSkyTopColor;
                     uniform vec3 uSunDir;
                     uniform vec3 uSunColor;
                     uniform vec3 uFogColor;
@@ -970,106 +1602,75 @@
                     varying float vViewDist;
                     varying float vWaveHeight;
 
+                    vec3 unpackNormal(vec2 uv) {
+                        vec3 n = texture2D(uWaterNormal, uv).xyz * 2.0 - 1.0;
+                        return n;
+                    }
+
                     void main() {
-                        // Crisp low-poly triangle facet normal
-                        vec3 dpdx = dFdx(vWorldPos);
-                        vec3 dpdy = dFdy(vWorldPos);
-                        vec3 N = normalize(cross(dpdx, dpdy));
-                        if (N.y < 0.0) N = -N;
+                        // Two cross-flowing ripple layers + fine sparkle ripple layer
+                        vec2 uv1 = vWorldPos.xz * 0.020 + vec2(0.014, -0.052) * uTime;
+                        vec2 uv2 = vWorldPos.xz * 0.038 + vec2(-0.022, -0.034) * uTime;
+                        vec2 uv3 = vWorldPos.xz * 0.085 + vec2(0.028, -0.070) * uTime;
+
+                        vec3 n1 = unpackNormal(uv1);
+                        vec3 n2 = unpackNormal(uv2);
+                        vec3 n3 = unpackNormal(uv3);
+                        vec3 nMix = n1 * 0.48 + n2 * 0.36 + n3 * 0.16;
+
+                        vec3 N = normalize(vec3(nMix.x * 0.72, 1.0, nMix.y * 0.72));
+                        vec3 V = normalize(cameraPosition - vWorldPos);
+                        float NdotV = max(dot(N, V), 0.0);
+
+                        // Schlick Fresnel reflection (strong glossy reflection at grazing angles, clearer near camera)
+                        float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 3.6);
+
+                        // Sky & sunlit cloud reflection along reflected view vector
+                        vec3 R = reflect(-V, N);
+                        float reflElev = clamp(R.y, 0.0, 1.0);
+                        vec3 skyRefl = mix(uFogColor * 1.02, uSkyColor, smoothstep(0.0, 0.32, reflElev));
+                        skyRefl = mix(skyRefl, uSkyTopColor, smoothstep(0.28, 0.85, reflElev));
+                        // Soft reflected cloud bands & sunlit warmth near riverbanks
+                        float cloudRefl = smoothstep(0.52, 0.88, sin(R.x * 5.2 + R.z * 3.1 + nMix.x * 2.5) * 0.5 + 0.5);
+                        skyRefl = mix(skyRefl, vec3(0.96, 0.98, 1.0), cloudRefl * 0.26);
 
                         float edgeDist = min(vUv.x, 1.0 - vUv.x);
                         float depthT = smoothstep(0.02, 0.28, edgeDist);
-                        vec3 baseCol = mix(uShallowColor, uDeepColor, depthT);
+                        vec3 bodyCol = mix(uShallowColor, uDeepColor, depthT);
 
-                        // Crisp faceted lighting + subtle longitudinal current streak sheen
-                        float diff = dot(N, normalize(uSunDir));
-                        float streak = sin(vWorldPos.x * 0.24 + sin(vWorldPos.z * 0.04 - uTime * 1.5) * 1.5) * 0.5 + 0.5;
-                        float microRibbon = smoothstep(0.84, 0.98, sin(vWorldPos.x * 0.48 + sin(vWorldPos.z * 0.05 - uTime * 2.1) * 1.8));
-                        baseCol *= (0.85 + diff * 0.30 + vWaveHeight * 0.22 + streak * 0.07);
-                        baseCol += vec3(0.42, 0.85, 0.96) * microRibbon * 0.14;
+                        // Subtle bank greenery & timber bounce reflection close to walls
+                        float bankReflMask = 1.0 - smoothstep(0.03, 0.17, edgeDist);
+                        skyRefl = mix(skyRefl, vec3(0.28, 0.58, 0.32), bankReflMask * 0.30);
 
-                        // Fresnel sky reflection
-                        vec3 V = normalize(cameraPosition - vWorldPos);
-                        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
-                        baseCol = mix(baseCol, uSkyColor, clamp(fresnel * 0.44, 0.0, 0.48));
+                        vec3 baseCol = mix(bodyCol, skyRefl, clamp(fresnel * 0.88, 0.08, 0.92));
 
-                        // Crisp sun glints on facet peaks
-                        vec3 H = normalize(normalize(uSunDir) + V);
-                        float spec = pow(max(dot(N, H), 0.0), 68.0) * 0.72;
-                        baseCol += uSunColor * spec;
+                        // Dual-lobe crisp sunlight glints across ripples
+                        vec3 L = normalize(uSunDir);
+                        vec3 H = normalize(L + V);
+                        float NdotH = max(dot(N, H), 0.0);
+                        float broadSpec = pow(NdotH, 48.0) * 0.42;
+                        float sharpSpec = pow(NdotH, 240.0) * 1.55;
+                        baseCol += uSunColor * (broadSpec + sharpSpec);
 
-                        // Animated white shoreline foam hugging both timber banks
-                        float foamWave = sin(vWorldPos.z * 0.22 - uTime * 2.8) * 0.012 + cos(vWorldPos.z * 0.41 + uTime * 1.9) * 0.008;
-                        float foam = 1.0 - smoothstep(0.016, 0.056 + foamWave, edgeDist);
-                        baseCol = mix(baseCol, vec3(0.95, 0.99, 1.0), foam * 0.82);
+                        // Animated frothy shoreline foam hugging both timber banks
+                        float foamNoise = n1.x * 0.012 + n2.y * 0.010;
+                        float foamWave = sin(vWorldPos.z * 0.20 - uTime * 2.6) * 0.008 + foamNoise;
+                        float foam = 1.0 - smoothstep(0.014, 0.048 + foamWave, edgeDist);
+                        baseCol = mix(baseCol, vec3(0.95, 0.99, 1.0), foam * 0.86);
 
-                        gl_FragColor = vec4(baseCol, 1.0);
-                        #include <tonemapping_fragment>
-                        #include <colorspace_fragment>
+                        // Translucent near ducks (reveals caustic pebbles & boulders), glossy reflective further ahead
+                        float bodyAlpha = mix(0.42, 0.68, depthT);
+                        float specBoost = clamp((broadSpec + sharpSpec) * 0.35, 0.0, 0.35);
+                        float alpha = clamp(mix(bodyAlpha, 0.96, fresnel) + foam * 0.46 + specBoost, 0.40, 0.98);
 
-                        // Blend distance fog in output color space to match skyDome/scene.fog seamlessly
-                        float fogFactor = smoothstep(uFogNear, uFogFar, vViewDist);
-                        vec3 fogOut = linearToOutputTexel(vec4(uFogColor, 1.0)).rgb;
-                        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogOut, clamp(fogFactor, 0.0, 1.0));
-                    }
-                `
-            });
-        }
-
-        createWaterfallMaterial() {
-            this.waterfallMat = new THREE.ShaderMaterial({
-                fog: false,
-                side: THREE.DoubleSide,
-                uniforms: {
-                    uTime: { value: 0 },
-                    uWaterColor: { value: new THREE.Color(0x45e5f0) },
-                    uDeepColor: { value: new THREE.Color(0x169bd8) },
-                    uFogColor: { value: new THREE.Color(0xaedfff) },
-                    uFogNear: { value: 680.0 },
-                    uFogFar: { value: 3100.0 }
-                },
-                vertexShader: `
-                    varying vec2 vUv;
-                    varying float vViewDist;
-                    void main() {
-                        vUv = uv;
-                        vec4 wp = modelMatrix * vec4(position, 1.0);
-                        vec4 mvPos = viewMatrix * wp;
-                        vViewDist = -mvPos.z;
-                        gl_Position = projectionMatrix * mvPos;
-                    }
-                `,
-                fragmentShader: `
-                    uniform float uTime;
-                    uniform vec3 uWaterColor;
-                    uniform vec3 uDeepColor;
-                    uniform vec3 uFogColor;
-                    uniform float uFogNear;
-                    uniform float uFogFar;
-                    varying vec2 vUv;
-                    varying float vViewDist;
-
-                    void main() {
-                        float flow = vUv.y + uTime * 1.45;
-                        float streak1 = sin(vUv.x * 26.0 + sin(flow * 4.0) * 0.7) * 0.5 + 0.5;
-                        float streak2 = cos(vUv.x * 42.0 - sin(flow * 6.5) * 0.5) * 0.5 + 0.5;
-                        float foamStreaks = smoothstep(0.55, 0.92, streak1 * 0.65 + streak2 * 0.35);
-
-                        vec3 col = mix(uDeepColor, uWaterColor, 0.55 + streak1 * 0.35);
-                        col = mix(col, vec3(0.94, 0.99, 1.0), foamStreaks * 0.65);
-
-                        // Bright churning crest at top & splash foam at base
-                        float topFoam = smoothstep(0.84, 0.99, vUv.y);
-                        float botFoam = 1.0 - smoothstep(0.02, 0.24 + sin(vUv.x * 20.0 + uTime * 5.0) * 0.04, vUv.y);
-                        col = mix(col, vec3(0.96, 1.0, 1.0), max(topFoam * 0.6, botFoam * 0.92));
-
-                        gl_FragColor = vec4(col, 1.0);
+                        gl_FragColor = vec4(baseCol, alpha);
                         #include <tonemapping_fragment>
                         #include <colorspace_fragment>
 
                         float fogFactor = smoothstep(uFogNear, uFogFar, vViewDist);
                         vec3 fogOut = linearToOutputTexel(vec4(uFogColor, 1.0)).rgb;
                         gl_FragColor.rgb = mix(gl_FragColor.rgb, fogOut, clamp(fogFactor, 0.0, 1.0));
+                        gl_FragColor.a = mix(gl_FragColor.a, 1.0, clamp(fogFactor, 0.0, 1.0));
                     }
                 `
             });
@@ -1100,13 +1701,14 @@
                 this.waterMat.uniforms.uShallowColor.value.setHex(track.waterShallow);
                 this.waterMat.uniforms.uDeepColor.value.setHex(track.waterDeep);
                 this.waterMat.uniforms.uSkyColor.value.setHex(track.skyMid);
+                this.waterMat.uniforms.uSkyTopColor.value.setHex(track.skyTop);
                 this.waterMat.uniforms.uSunColor.value.setHex(track.sunColor);
                 this.waterMat.uniforms.uFogColor.value.setHex(track.fogColor);
             }
-            if (this.waterfallMat) {
-                this.waterfallMat.uniforms.uWaterColor.value.setHex(track.waterShallow);
-                this.waterfallMat.uniforms.uDeepColor.value.setHex(track.waterDeep);
-                this.waterfallMat.uniforms.uFogColor.value.setHex(track.fogColor);
+            if (this.riverbedMat) {
+                this.riverbedMat.uniforms.uShallowColor.value.setHex(track.waterShallow);
+                this.riverbedMat.uniforms.uDeepColor.value.setHex(track.waterDeep);
+                this.riverbedMat.uniforms.uFogColor.value.setHex(track.fogColor);
             }
             if (this.sunLight) {
                 this.sunLight.color.setHex(track.sunColor);
@@ -1115,11 +1717,10 @@
         }
 
         // --------------------------------------------------------
-        // BUILD RIVER SURFACE, TIMBER BANKS, TOWPATHS, STRATA CLIFFS & HILLS
+        // BUILD RIVER SURFACE, CAUSTIC PEBBLE BED, TIMBER BANKS, ROADS & CRAGGY CLIFFS
         // --------------------------------------------------------
         disposeSurfaceGroup() {
             this.surfaceGroup.clear();
-            this.waterfallsGroup.clear();
             for (const g of this.surfaceGeos) {
                 g.dispose();
             }
@@ -1135,60 +1736,77 @@
             const count = Math.ceil((maxZ - minZ) / stepZ) + 1;
             const halfW = 60.0; // CONFIG.roadWidth / 2
 
-            // 1. Subdivided Water Surface Ribbon
+            // 1. Subdivided Water Surface Ribbon + Underwater Caustic Pebble Riverbed
             const wCols = 14;
             const wVertsPerRow = wCols + 1;
             const wPos = new Float32Array(count * wVertsPerRow * 3);
+            const bedPos = new Float32Array(count * wVertsPerRow * 3);
             const wUv = new Float32Array(count * wVertsPerRow * 2);
             const wIdx = [];
 
-            // 2. Taller Timber Retaining Banks (y = -1.6 .. 7.2m, thickness 4.2m)
+            // 2. Heavy Timber Retaining Banks (y = -1.8 .. 7.2m, thickness 4.2m -> offset 60 .. 64.2m)
             const bankH = 7.2;
-            const bankBot = -1.6;
+            const bankBot = -1.8;
             const wallThick = 4.2;
             const pathInner = halfW + wallThick; // 64.2m
             const lBankPos = new Float32Array(count * 4 * 3), lBankUv = new Float32Array(count * 4 * 2), lBankIdx = [];
             const rBankPos = new Float32Array(count * 4 * 3), rBankUv = new Float32Array(count * 4 * 2), rBankIdx = [];
 
-            // 3. Cobble & Gravel Towpaths (offset 64.2 .. 94.0m, y = 7.2m)
-            const pathOuter = 94.0;
+            // 3. Cobble Riverside Towpaths (offset 64.2 .. 84.0m, y = 7.2m)
+            const pathOuter = 84.0;
             const lPathPos = new Float32Array(count * 2 * 3), lPathUv = new Float32Array(count * 2 * 2), lPathIdx = [];
             const rPathPos = new Float32Array(count * 2 * 3), rPathUv = new Float32Array(count * 2 * 2), rPathIdx = [];
 
-            // 4. Tier-1 Checkered Village Lawn Shelf (offset 94 .. 205m + wave, y = 7.2 .. 9.6m)
-            const t1BaseOuter = 205.0;
+            // 4. Grass Verge & Bridge Landing Strip (offset 84.0 .. 106.0m, y = 7.2m)
+            const roadInner = 106.0;
+            const lVergePos = new Float32Array(count * 2 * 3), lVergeUv = new Float32Array(count * 2 * 2), lVergeIdx = [];
+            const rVergePos = new Float32Array(count * 2 * 3), rVergeUv = new Float32Array(count * 2 * 2), rVergeIdx = [];
+
+            // 5. Two-Lane British Asphalt Road (offset 106.0 .. 142.0m, y = 7.26m)
+            const roadOuter = 142.0;
+            const lRoadPos = new Float32Array(count * 2 * 3), lRoadUv = new Float32Array(count * 2 * 2), lRoadIdx = [];
+            const rRoadPos = new Float32Array(count * 2 * 3), rRoadUv = new Float32Array(count * 2 * 2), rRoadIdx = [];
+
+            // 6. Front Cobble Sidewalk (offset 142.0 .. 154.0m, y = 7.25m)
+            const walkOuter = 154.0;
+            const lWalkPos = new Float32Array(count * 2 * 3), lWalkUv = new Float32Array(count * 2 * 2), lWalkIdx = [];
+            const rWalkPos = new Float32Array(count * 2 * 3), rWalkUv = new Float32Array(count * 2 * 2), rWalkIdx = [];
+
+            // 7. Tier-1 Lush British Meadow Shelf (offset 154.0 .. 335.0m + cliffWave, y = 7.25 -> 11.5m)
+            const t1BaseOuter = 335.0;
+            const t1OuterY = 11.5;
             const lM1Pos = new Float32Array(count * 2 * 3), lM1Uv = new Float32Array(count * 2 * 2), lM1Idx = [];
             const rM1Pos = new Float32Array(count * 2 * 3), rM1Uv = new Float32Array(count * 2 * 2), rM1Idx = [];
 
-            // 5. Cliff 1: Golden Stratified Sandstone Wall (rising y = 9.6 -> 44.0m) + Overhanging Grass Lip 1
-            const t2BaseInner = 226.0;
-            const t2InnerY = 44.0;
+            // 8. Cliff 1: Craggy Cotswold Limestone/Sandstone Cliff (offset 335 -> 372m + wave, y = 11.5 -> 66.0m) + Grass Lip 1
+            const t2BaseInner = 372.0;
+            const t2InnerY = 66.0;
             const lC1Pos = new Float32Array(count * 2 * 3), lC1Uv = new Float32Array(count * 2 * 2), lC1Idx = [];
             const rC1Pos = new Float32Array(count * 2 * 3), rC1Uv = new Float32Array(count * 2 * 2), rC1Idx = [];
             const lLip1Pos = new Float32Array(count * 3 * 3), lLip1Uv = new Float32Array(count * 3 * 2), lLip1Idx = [];
             const rLip1Pos = new Float32Array(count * 3 * 3), rLip1Uv = new Float32Array(count * 3 * 2), rLip1Idx = [];
 
-            // 6. Tier-2 Checkered Upper Meadow Shelf (offset 226 .. 405m, y = 44.0 .. 50.0m)
-            const t2BaseOuter = 405.0;
-            const t2OuterY = 50.0;
+            // 9. Tier-2 Upper Meadow Terrace (offset 372 .. 580m, y = 66.0 -> 76.0m)
+            const t2BaseOuter = 580.0;
+            const t2OuterY = 76.0;
             const lM2Pos = new Float32Array(count * 2 * 3), lM2Uv = new Float32Array(count * 2 * 2), lM2Idx = [];
             const rM2Pos = new Float32Array(count * 2 * 3), rM2Uv = new Float32Array(count * 2 * 2), rM2Idx = [];
 
-            // 7. Cliff 2: Upper Golden Stratified Bluff (rising y = 50.0 -> 98.0m) + Overhanging Grass Lip 2
-            const upperHillStart = 448.0;
-            const upperHillY = 98.0;
+            // 10. Cliff 2: Upper Craggy Bluff (offset 580 -> 645m, y = 76.0 -> 142.0m) + Overhanging Grass Lip 2
+            const upperHillStart = 645.0;
+            const upperHillY = 142.0;
             const lC2Pos = new Float32Array(count * 2 * 3), lC2Uv = new Float32Array(count * 2 * 2), lC2Idx = [];
             const rC2Pos = new Float32Array(count * 2 * 3), rC2Uv = new Float32Array(count * 2 * 2), rC2Idx = [];
             const lLip2Pos = new Float32Array(count * 3 * 3), lLip2Uv = new Float32Array(count * 3 * 2), lLip2Idx = [];
             const rLip2Pos = new Float32Array(count * 3 * 3), rLip2Uv = new Float32Array(count * 3 * 2), rLip2Idx = [];
 
-            // 8. Layered Low-Poly Distant Countryside Hills (offset 448 .. 1950m)
+            // 11. Layered Rolling Distant Countryside Hills (offset 645 .. 2220m)
             const hillBands = [
-                [448,  98.0,   4.0,  2.0],
-                [660, 128.0,  22.0,  9.0],
-                [980, 178.0,  36.0, 14.0],
-                [1420, 232.0, 44.0, 18.0],
-                [1950, 125.0, 24.0, 10.0]
+                [645,  142.0,  4.0,  2.0],
+                [920,  175.0, 24.0, 10.0],
+                [1280, 225.0, 38.0, 15.0],
+                [1720, 275.0, 48.0, 20.0],
+                [2220, 165.0, 26.0, 12.0]
             ];
             const hCols = hillBands.length;
             const lHillPos = new Float32Array(count * hCols * 3);
@@ -1202,18 +1820,27 @@
                 const rx = pt.right.x;
                 const rz = pt.right.z;
 
-                // Subtle organic meander for Cliff 1 and Cliff 2 faces (Image 1 & 2 natural cliffs)
-                const cliffWaveL = Math.sin(z * 0.0045 + trackSeed) * 10.0 + Math.cos(z * 0.011) * 4.5;
-                const cliffWaveR = Math.sin(z * 0.0042 + trackSeed + 2.1) * 10.0 + Math.cos(z * 0.010 + 1.1) * 4.5;
+                // Craggy organic cliff meander + rocky buttress variation
+                const cliffWaveL = Math.sin(z * 0.0045 + trackSeed) * 12.0 + Math.cos(z * 0.013) * 5.5 + Math.sin(z * 0.037 + 0.7) * 3.2;
+                const cliffWaveR = Math.sin(z * 0.0042 + trackSeed + 2.1) * 12.0 + Math.cos(z * 0.012 + 1.1) * 5.5 + Math.cos(z * 0.035 + 1.9) * 3.2;
 
-                // Water ribbon
+                // Water surface & Sculpted Pebble Riverbed
                 for (let c = 0; c <= wCols; c++) {
                     const u = c / wCols;
                     const lat = (u - 0.5) * 2.0 * halfW;
+                    const wx = pt.x + lat * rx;
+                    const wz = pt.z + lat * rz;
                     const idx = (i * wVertsPerRow + c);
-                    wPos[idx * 3] = pt.x + lat * rx;
+                    wPos[idx * 3] = wx;
                     wPos[idx * 3 + 1] = 0.0;
-                    wPos[idx * 3 + 2] = pt.z + lat * rz;
+                    wPos[idx * 3 + 2] = wz;
+
+                    const depthCurve = Math.sin(u * Math.PI);
+                    const bedY = -0.65 - Math.pow(depthCurve, 0.75) * 3.85;
+                    bedPos[idx * 3] = wx;
+                    bedPos[idx * 3 + 1] = bedY;
+                    bedPos[idx * 3 + 2] = wz;
+
                     wUv[idx * 2] = u;
                     wUv[idx * 2 + 1] = z / 60.0;
                 }
@@ -1235,7 +1862,7 @@
                 rBankPos[(vB+2)*3]=roX; rBankPos[(vB+2)*3+1]=bankH; rBankPos[(vB+2)*3+2]=roZ; rBankUv[(vB+2)*2]=bankU; rBankUv[(vB+2)*2+1]=0.94;
                 rBankPos[(vB+3)*3]=roX; rBankPos[(vB+3)*3+1]=bankH-0.25; rBankPos[(vB+3)*3+2]=roZ; rBankUv[(vB+3)*2]=bankU; rBankUv[(vB+3)*2+1]=1.0;
 
-                // Cobble Towpaths
+                // Cobble Towpaths (64.2 .. 84.0m)
                 const v2 = i * 2;
                 const pathV = z / 28.0;
                 const pathU = (pathOuter - pathInner) / 28.0;
@@ -1246,69 +1873,99 @@
                 rPathPos[v2*3]=roX; rPathPos[v2*3+1]=bankH; rPathPos[v2*3+2]=roZ; rPathUv[v2*2]=0; rPathUv[v2*2+1]=pathV;
                 rPathPos[(v2+1)*3]=rpOX; rPathPos[(v2+1)*3+1]=bankH; rPathPos[(v2+1)*3+2]=rpOZ; rPathUv[(v2+1)*2]=pathU; rPathUv[(v2+1)*2+1]=pathV;
 
-                // Tier-1 Checkered Meadow (offset 94 .. 205 + cliffWave)
+                // Grass Verge & Bridge Landing Strip (84.0 .. 106.0m)
+                const vV = z / 64.0;
+                const vU = (roadInner - pathOuter) / 64.0;
+                const lvOX = pt.x - roadInner * rx, lvOZ = pt.z - roadInner * rz;
+                const rvOX = pt.x + roadInner * rx, rvOZ = pt.z + roadInner * rz;
+                lVergePos[v2*3]=lpOX; lVergePos[v2*3+1]=bankH; lVergePos[v2*3+2]=lpOZ; lVergeUv[v2*2]=0; lVergeUv[v2*2+1]=vV;
+                lVergePos[(v2+1)*3]=lvOX; lVergePos[(v2+1)*3+1]=bankH; lVergePos[(v2+1)*3+2]=lvOZ; lVergeUv[(v2+1)*2]=-vU; lVergeUv[(v2+1)*2+1]=vV;
+                rVergePos[v2*3]=rpOX; rVergePos[v2*3+1]=bankH; rVergePos[v2*3+2]=rpOZ; rVergeUv[v2*2]=0; rVergeUv[v2*2+1]=vV;
+                rVergePos[(v2+1)*3]=rvOX; rVergePos[(v2+1)*3+1]=bankH; rVergePos[(v2+1)*3+2]=rvOZ; rVergeUv[(v2+1)*2]=vU; rVergeUv[(v2+1)*2+1]=vV;
+
+                // 2-Lane British Asphalt Road (106.0 .. 142.0m, y = 7.26m, UV.x = 0..1 across kerbs)
+                const rV = z / 38.0;
+                const lrOX = pt.x - roadOuter * rx, lrOZ = pt.z - roadOuter * rz;
+                const rrOX = pt.x + roadOuter * rx, rrOZ = pt.z + roadOuter * rz;
+                lRoadPos[v2*3]=lvOX; lRoadPos[v2*3+1]=7.26; lRoadPos[v2*3+2]=lvOZ; lRoadUv[v2*2]=0.0; lRoadUv[v2*2+1]=rV;
+                lRoadPos[(v2+1)*3]=lrOX; lRoadPos[(v2+1)*3+1]=7.26; lRoadPos[(v2+1)*3+2]=lrOZ; lRoadUv[(v2+1)*2]=1.0; lRoadUv[(v2+1)*2+1]=rV;
+                rRoadPos[v2*3]=rvOX; rRoadPos[v2*3+1]=7.26; rRoadPos[v2*3+2]=rvOZ; rRoadUv[v2*2]=0.0; rRoadUv[v2*2+1]=rV;
+                rRoadPos[(v2+1)*3]=rrOX; rRoadPos[(v2+1)*3+1]=7.26; rRoadPos[(v2+1)*3+2]=rrOZ; rRoadUv[(v2+1)*2]=1.0; rRoadUv[(v2+1)*2+1]=rV;
+
+                // Front Cobble Footpath / Sidewalk (142.0 .. 154.0m)
+                const wkU = (walkOuter - roadOuter) / 28.0;
+                const lwOX = pt.x - walkOuter * rx, lwOZ = pt.z - walkOuter * rz;
+                const rwOX = pt.x + walkOuter * rx, rwOZ = pt.z + walkOuter * rz;
+                lWalkPos[v2*3]=lrOX; lWalkPos[v2*3+1]=7.25; lWalkPos[v2*3+2]=lrOZ; lWalkUv[v2*2]=0; lWalkUv[v2*2+1]=pathV;
+                lWalkPos[(v2+1)*3]=lwOX; lWalkPos[(v2+1)*3+1]=7.25; lWalkPos[(v2+1)*3+2]=lwOZ; lWalkUv[(v2+1)*2]=-wkU; lWalkUv[(v2+1)*2+1]=pathV;
+                rWalkPos[v2*3]=rrOX; rWalkPos[v2*3+1]=7.25; rWalkPos[v2*3+2]=rrOZ; rWalkUv[v2*2]=0; rWalkUv[v2*2+1]=pathV;
+                rWalkPos[(v2+1)*3]=rwOX; rWalkPos[(v2+1)*3+1]=7.25; rWalkPos[(v2+1)*3+2]=rwOZ; rWalkUv[(v2+1)*2]=wkU; rWalkUv[(v2+1)*2+1]=pathV;
+
+                // Tier-1 Lush Meadow Shelf (154.0 .. 335.0m + cliffWave)
                 const t1OutL = t1BaseOuter + cliffWaveL;
                 const t1OutR = t1BaseOuter + cliffWaveR;
-                const m1V = z / 38.0;
+                const m1V = z / 68.0;
                 const lm1X = pt.x - t1OutL * rx, lm1Z = pt.z - t1OutL * rz;
                 const rm1X = pt.x + t1OutR * rx, rm1Z = pt.z + t1OutR * rz;
-                lM1Pos[v2*3]=lpOX; lM1Pos[v2*3+1]=bankH; lM1Pos[v2*3+2]=lpOZ; lM1Uv[v2*2]=0; lM1Uv[v2*2+1]=m1V;
-                lM1Pos[(v2+1)*3]=lm1X; lM1Pos[(v2+1)*3+1]=9.6; lM1Pos[(v2+1)*3+2]=lm1Z; lM1Uv[(v2+1)*2]=-(t1OutL-pathOuter)/38.0; lM1Uv[(v2+1)*2+1]=m1V;
-                rM1Pos[v2*3]=rpOX; rM1Pos[v2*3+1]=bankH; rM1Pos[v2*3+2]=rpOZ; rM1Uv[v2*2]=0; rM1Uv[v2*2+1]=m1V;
-                rM1Pos[(v2+1)*3]=rm1X; rM1Pos[(v2+1)*3+1]=9.6; rM1Pos[(v2+1)*3+2]=rm1Z; rM1Uv[(v2+1)*2]=(t1OutR-pathOuter)/38.0; rM1Uv[(v2+1)*2+1]=m1V;
+                lM1Pos[v2*3]=lwOX; lM1Pos[v2*3+1]=7.25; lM1Pos[v2*3+2]=lwOZ; lM1Uv[v2*2]=0; lM1Uv[v2*2+1]=m1V;
+                lM1Pos[(v2+1)*3]=lm1X; lM1Pos[(v2+1)*3+1]=t1OuterY; lM1Pos[(v2+1)*3+2]=lm1Z; lM1Uv[(v2+1)*2]=-(t1OutL-walkOuter)/68.0; lM1Uv[(v2+1)*2+1]=m1V;
+                rM1Pos[v2*3]=rwOX; rM1Pos[v2*3+1]=7.25; rM1Pos[v2*3+2]=rwOZ; rM1Uv[v2*2]=0; rM1Uv[v2*2+1]=m1V;
+                rM1Pos[(v2+1)*3]=rm1X; rM1Pos[(v2+1)*3+1]=t1OuterY; rM1Pos[(v2+1)*3+2]=rm1Z; rM1Uv[(v2+1)*2]=(t1OutR-walkOuter)/68.0; rM1Uv[(v2+1)*2+1]=m1V;
 
-                // Cliff 1 Strata Wall (offset t1Out -> t2In, rising y = 9.6 -> 44.0)
-                const t2InL = t2BaseInner + cliffWaveL;
-                const t2InR = t2BaseInner + cliffWaveR;
+                // Cliff 1 Craggy Rock Wall (335 -> 372m + wave, y = 11.2 -> 66.0m)
+                const cragOffsetL = Math.sin(z * 0.052 + 1.1) * 3.4 + Math.cos(z * 0.089) * 1.8;
+                const cragOffsetR = Math.sin(z * 0.049 + 2.5) * 3.4 + Math.cos(z * 0.094) * 1.8;
+                const t2InL = t2BaseInner + cliffWaveL + cragOffsetL;
+                const t2InR = t2BaseInner + cliffWaveR + cragOffsetR;
                 const lc1X = pt.x - t2InL * rx, lc1Z = pt.z - t2InL * rz;
                 const rc1X = pt.x + t2InR * rx, rc1Z = pt.z + t2InR * rz;
-                const c1U = z / 42.0;
-                lC1Pos[v2*3]=lm1X; lC1Pos[v2*3+1]=9.4; lC1Pos[v2*3+2]=lm1Z; lC1Uv[v2*2]=c1U; lC1Uv[v2*2+1]=0.0;
-                lC1Pos[(v2+1)*3]=lc1X; lC1Pos[(v2+1)*3+1]=t2InnerY; lC1Pos[(v2+1)*3+2]=lc1Z; lC1Uv[(v2+1)*2]=c1U; lC1Uv[(v2+1)*2+1]=1.2;
-                rC1Pos[v2*3]=rm1X; rC1Pos[v2*3+1]=9.4; rC1Pos[v2*3+2]=rm1Z; rC1Uv[v2*2]=c1U; rC1Uv[v2*2+1]=0.0;
-                rC1Pos[(v2+1)*3]=rc1X; rC1Pos[(v2+1)*3+1]=t2InnerY; rC1Pos[(v2+1)*3+2]=rc1Z; rC1Uv[(v2+1)*2]=c1U; rC1Uv[(v2+1)*2+1]=1.2;
+                const c1U = z / 56.0;
+                lC1Pos[v2*3]=lm1X; lC1Pos[v2*3+1]=t1OuterY-0.3; lC1Pos[v2*3+2]=lm1Z; lC1Uv[v2*2]=c1U; lC1Uv[v2*2+1]=0.0;
+                lC1Pos[(v2+1)*3]=lc1X; lC1Pos[(v2+1)*3+1]=t2InnerY; lC1Pos[(v2+1)*3+2]=lc1Z; lC1Uv[(v2+1)*2]=c1U; lC1Uv[(v2+1)*2+1]=1.5;
+                rC1Pos[v2*3]=rm1X; rC1Pos[v2*3+1]=t1OuterY-0.3; rC1Pos[v2*3+2]=rm1Z; rC1Uv[v2*2]=c1U; rC1Uv[v2*2+1]=0.0;
+                rC1Pos[(v2+1)*3]=rc1X; rC1Pos[(v2+1)*3+1]=t2InnerY; rC1Pos[(v2+1)*3+2]=rc1Z; rC1Uv[(v2+1)*2]=c1U; rC1Uv[(v2+1)*2+1]=1.5;
 
-                // Grass Lip 1 overhanging top of Cliff 1 (3 verts per step: inner shelf, outer curl crest, lower overhang edge)
+                // Grass Lip 1 overhanging top of Cliff 1
                 const v3 = i * 3;
-                const lip1EdgeL = t2InL - 4.2, lip1EdgeR = t2InR - 4.2;
-                lLip1Pos[v3*3]=lc1X; lLip1Pos[v3*3+1]=t2InnerY+0.25; lLip1Pos[v3*3+2]=lc1Z; lLip1Uv[v3*2]=c1U; lLip1Uv[v3*2+1]=1;
-                lLip1Pos[(v3+1)*3]=pt.x-lip1EdgeL*rx; lLip1Pos[(v3+1)*3+1]=t2InnerY+0.45; lLip1Pos[(v3+1)*3+2]=pt.z-lip1EdgeL*rz; lLip1Uv[(v3+1)*2]=c1U; lLip1Uv[(v3+1)*2+1]=0.5;
-                lLip1Pos[(v3+2)*3]=pt.x-(lip1EdgeL+0.8)*rx; lLip1Pos[(v3+2)*3+1]=t2InnerY-3.6; lLip1Pos[(v3+2)*3+2]=pt.z-(lip1EdgeL+0.8)*rz; lLip1Uv[(v3+2)*2]=c1U; lLip1Uv[(v3+2)*2+1]=0;
+                const lip1EdgeL = t2InL - 5.2, lip1EdgeR = t2InR - 5.2;
+                lLip1Pos[v3*3]=lc1X; lLip1Pos[v3*3+1]=t2InnerY+0.30; lLip1Pos[v3*3+2]=lc1Z; lLip1Uv[v3*2]=c1U; lLip1Uv[v3*2+1]=1;
+                lLip1Pos[(v3+1)*3]=pt.x-lip1EdgeL*rx; lLip1Pos[(v3+1)*3+1]=t2InnerY+0.55; lLip1Pos[(v3+1)*3+2]=pt.z-lip1EdgeL*rz; lLip1Uv[(v3+1)*2]=c1U; lLip1Uv[(v3+1)*2+1]=0.5;
+                lLip1Pos[(v3+2)*3]=pt.x-(lip1EdgeL+1.0)*rx; lLip1Pos[(v3+2)*3+1]=t2InnerY-4.4; lLip1Pos[(v3+2)*3+2]=pt.z-(lip1EdgeL+1.0)*rz; lLip1Uv[(v3+2)*2]=c1U; lLip1Uv[(v3+2)*2+1]=0;
 
-                rLip1Pos[v3*3]=rc1X; rLip1Pos[v3*3+1]=t2InnerY+0.25; rLip1Pos[v3*3+2]=rc1Z; rLip1Uv[v3*2]=c1U; rLip1Uv[v3*2+1]=1;
-                rLip1Pos[(v3+1)*3]=pt.x+lip1EdgeR*rx; rLip1Pos[(v3+1)*3+1]=t2InnerY+0.45; rLip1Pos[(v3+1)*3+2]=pt.z+lip1EdgeR*rz; rLip1Uv[(v3+1)*2]=c1U; rLip1Uv[(v3+1)*2+1]=0.5;
-                rLip1Pos[(v3+2)*3]=pt.x+(lip1EdgeR+0.8)*rx; rLip1Pos[(v3+2)*3+1]=t2InnerY-3.6; rLip1Pos[(v3+2)*3+2]=pt.z+(lip1EdgeR+0.8)*rz; rLip1Uv[(v3+2)*2]=c1U; rLip1Uv[(v3+2)*2+1]=0;
+                rLip1Pos[v3*3]=rc1X; rLip1Pos[v3*3+1]=t2InnerY+0.30; rLip1Pos[v3*3+2]=rc1Z; rLip1Uv[v3*2]=c1U; rLip1Uv[v3*2+1]=1;
+                rLip1Pos[(v3+1)*3]=pt.x+lip1EdgeR*rx; rLip1Pos[(v3+1)*3+1]=t2InnerY+0.55; rLip1Pos[(v3+1)*3+2]=pt.z+lip1EdgeR*rz; rLip1Uv[(v3+1)*2]=c1U; rLip1Uv[(v3+1)*2+1]=0.5;
+                rLip1Pos[(v3+2)*3]=pt.x+(lip1EdgeR+1.0)*rx; rLip1Pos[(v3+2)*3+1]=t2InnerY-4.4; rLip1Pos[(v3+2)*3+2]=pt.z+(lip1EdgeR+1.0)*rz; rLip1Uv[(v3+2)*2]=c1U; rLip1Uv[(v3+2)*2+1]=0;
 
-                // Tier-2 Checkered Meadow Shelf (offset t2In .. t2Out + cliffWave2)
+                // Tier-2 Upper Meadow Terrace (offset 372 .. 580m + wave, y = 66 .. 76m)
                 const t2OutL = t2BaseOuter + cliffWaveL * 0.7;
                 const t2OutR = t2BaseOuter + cliffWaveR * 0.7;
-                const m2V = z / 44.0;
+                const m2V = z / 76.0;
                 const lm2X = pt.x - t2OutL * rx, lm2Z = pt.z - t2OutL * rz;
                 const rm2X = pt.x + t2OutR * rx, rm2Z = pt.z + t2OutR * rz;
                 lM2Pos[v2*3]=lc1X; lM2Pos[v2*3+1]=t2InnerY; lM2Pos[v2*3+2]=lc1Z; lM2Uv[v2*2]=0; lM2Uv[v2*2+1]=m2V;
-                lM2Pos[(v2+1)*3]=lm2X; lM2Pos[(v2+1)*3+1]=t2OuterY; lM2Pos[(v2+1)*3+2]=lm2Z; lM2Uv[(v2+1)*2]=-(t2OutL-t2InL)/44.0; lM2Uv[(v2+1)*2+1]=m2V;
+                lM2Pos[(v2+1)*3]=lm2X; lM2Pos[(v2+1)*3+1]=t2OuterY; lM2Pos[(v2+1)*3+2]=lm2Z; lM2Uv[(v2+1)*2]=-(t2OutL-t2InL)/76.0; lM2Uv[(v2+1)*2+1]=m2V;
                 rM2Pos[v2*3]=rc1X; rM2Pos[v2*3+1]=t2InnerY; rM2Pos[v2*3+2]=rc1Z; rM2Uv[v2*2]=0; rM2Uv[v2*2+1]=m2V;
-                rM2Pos[(v2+1)*3]=rm2X; rM2Pos[(v2+1)*3+1]=t2OuterY; rM2Pos[(v2+1)*3+2]=rm2Z; rM2Uv[(v2+1)*2]=(t2OutR-t2InR)/44.0; rM2Uv[(v2+1)*2+1]=m2V;
+                rM2Pos[(v2+1)*3]=rm2X; rM2Pos[(v2+1)*3+1]=t2OuterY; rM2Pos[(v2+1)*3+2]=rm2Z; rM2Uv[(v2+1)*2]=(t2OutR-t2InR)/76.0; rM2Uv[(v2+1)*2+1]=m2V;
 
-                // Cliff 2 Upper Strata Wall (rising y = 50 -> 98) + Overhanging Grass Lip 2
+                // Cliff 2 Upper Craggy Bluff (rising y = 76 -> 142) + Overhanging Grass Lip 2
                 const uInL = upperHillStart + cliffWaveL * 0.6;
                 const uInR = upperHillStart + cliffWaveR * 0.6;
                 const lc2X = pt.x - uInL * rx, lc2Z = pt.z - uInL * rz;
                 const rc2X = pt.x + uInR * rx, rc2Z = pt.z + uInR * rz;
-                const c2U = z / 52.0;
-                lC2Pos[v2*3]=lm2X; lC2Pos[v2*3+1]=t2OuterY-0.2; lC2Pos[v2*3+2]=lm2Z; lC2Uv[v2*2]=c2U; lC2Uv[v2*2+1]=0.0;
-                lC2Pos[(v2+1)*3]=lc2X; lC2Pos[(v2+1)*3+1]=upperHillY; lC2Pos[(v2+1)*3+2]=lc2Z; lC2Uv[(v2+1)*2]=c2U; lC2Uv[(v2+1)*2+1]=1.5;
-                rC2Pos[v2*3]=rm2X; rC2Pos[v2*3+1]=t2OuterY-0.2; rC2Pos[v2*3+2]=rm2Z; rC2Uv[v2*2]=c2U; rC2Uv[v2*2+1]=0.0;
-                rC2Pos[(v2+1)*3]=rc2X; rC2Pos[(v2+1)*3+1]=upperHillY; rC2Pos[(v2+1)*3+2]=rc2Z; rC2Uv[(v2+1)*2]=c2U; rC2Uv[(v2+1)*2+1]=1.5;
+                const c2U = z / 68.0;
+                lC2Pos[v2*3]=lm2X; lC2Pos[v2*3+1]=t2OuterY-0.3; lC2Pos[v2*3+2]=lm2Z; lC2Uv[v2*2]=c2U; lC2Uv[v2*2+1]=0.0;
+                lC2Pos[(v2+1)*3]=lc2X; lC2Pos[(v2+1)*3+1]=upperHillY; lC2Pos[(v2+1)*3+2]=lc2Z; lC2Uv[(v2+1)*2]=c2U; lC2Uv[(v2+1)*2+1]=1.8;
+                rC2Pos[v2*3]=rm2X; rC2Pos[v2*3+1]=t2OuterY-0.3; rC2Pos[v2*3+2]=rm2Z; rC2Uv[v2*2]=c2U; rC2Uv[v2*2+1]=0.0;
+                rC2Pos[(v2+1)*3]=rc2X; rC2Pos[(v2+1)*3+1]=upperHillY; rC2Pos[(v2+1)*3+2]=rc2Z; rC2Uv[(v2+1)*2]=c2U; rC2Uv[(v2+1)*2+1]=1.8;
 
-                const lip2EdgeL = uInL - 5.2, lip2EdgeR = uInR - 5.2;
-                lLip2Pos[v3*3]=lc2X; lLip2Pos[v3*3+1]=upperHillY+0.3; lLip2Pos[v3*3+2]=lc2Z; lLip2Uv[v3*2]=c2U; lLip2Uv[v3*2+1]=1;
-                lLip2Pos[(v3+1)*3]=pt.x-lip2EdgeL*rx; lLip2Pos[(v3+1)*3+1]=upperHillY+0.6; lLip2Pos[(v3+1)*3+2]=pt.z-lip2EdgeL*rz; lLip2Uv[(v3+1)*2]=c2U; lLip2Uv[(v3+1)*2+1]=0.5;
-                lLip2Pos[(v3+2)*3]=pt.x-(lip2EdgeL+1.0)*rx; lLip2Pos[(v3+2)*3+1]=upperHillY-4.8; lLip2Pos[(v3+2)*3+2]=pt.z-(lip2EdgeL+1.0)*rz; lLip2Uv[(v3+2)*2]=c2U; lLip2Uv[(v3+2)*2+1]=0;
+                const lip2EdgeL = uInL - 6.0, lip2EdgeR = uInR - 6.0;
+                lLip2Pos[v3*3]=lc2X; lLip2Pos[v3*3+1]=upperHillY+0.35; lLip2Pos[v3*3+2]=lc2Z; lLip2Uv[v3*2]=c2U; lLip2Uv[v3*2+1]=1;
+                lLip2Pos[(v3+1)*3]=pt.x-lip2EdgeL*rx; lLip2Pos[(v3+1)*3+1]=upperHillY+0.65; lLip2Pos[(v3+1)*3+2]=pt.z-lip2EdgeL*rz; lLip2Uv[(v3+1)*2]=c2U; lLip2Uv[(v3+1)*2+1]=0.5;
+                lLip2Pos[(v3+2)*3]=pt.x-(lip2EdgeL+1.2)*rx; lLip2Pos[(v3+2)*3+1]=upperHillY-5.4; lLip2Pos[(v3+2)*3+2]=pt.z-(lip2EdgeL+1.2)*rz; lLip2Uv[(v3+2)*2]=c2U; lLip2Uv[(v3+2)*2+1]=0;
 
-                rLip2Pos[v3*3]=rc2X; rLip2Pos[v3*3+1]=upperHillY+0.3; rLip2Pos[v3*3+2]=rc2Z; rLip2Uv[v3*2]=c2U; rLip2Uv[v3*2+1]=1;
-                rLip2Pos[(v3+1)*3]=pt.x+lip2EdgeR*rx; rLip2Pos[(v3+1)*3+1]=upperHillY+0.6; rLip2Pos[(v3+1)*3+2]=pt.z+lip2EdgeR*rz; rLip2Uv[(v3+1)*2]=c2U; rLip2Uv[(v3+1)*2+1]=0.5;
-                rLip2Pos[(v3+2)*3]=pt.x+(lip2EdgeR+1.0)*rx; rLip2Pos[(v3+2)*3+1]=upperHillY-4.8; rLip2Pos[(v3+2)*3+2]=pt.z+(lip2EdgeR+1.0)*rz; rLip2Uv[(v3+2)*2]=c2U; rLip2Uv[(v3+2)*2+1]=0;
+                rLip2Pos[v3*3]=rc2X; rLip2Pos[v3*3+1]=upperHillY+0.35; rLip2Pos[v3*3+2]=rc2Z; rLip2Uv[v3*2]=c2U; rLip2Uv[v3*2+1]=1;
+                rLip2Pos[(v3+1)*3]=pt.x+lip2EdgeR*rx; rLip2Pos[(v3+1)*3+1]=upperHillY+0.65; rLip2Pos[(v3+1)*3+2]=pt.z+lip2EdgeR*rz; rLip2Uv[(v3+1)*2]=c2U; rLip2Uv[(v3+1)*2+1]=0.5;
+                rLip2Pos[(v3+2)*3]=pt.x+(lip2EdgeR+1.2)*rx; rLip2Pos[(v3+2)*3+1]=upperHillY-5.4; rLip2Pos[(v3+2)*3+2]=pt.z+(lip2EdgeR+1.2)*rz; rLip2Uv[(v3+2)*2]=c2U; rLip2Uv[(v3+2)*2+1]=0;
 
                 // Layered Rolling Distant Hills
                 for (let b = 0; b < hCols; b++) {
@@ -1343,6 +2000,15 @@
                     lPathIdx.push(pA + 1, pB + 1, pA, pA, pB + 1, pB);
                     rPathIdx.push(pA, pB, pA + 1, pA + 1, pB, pB + 1);
 
+                    lVergeIdx.push(pA + 1, pB + 1, pA, pA, pB + 1, pB);
+                    rVergeIdx.push(pA, pB, pA + 1, pA + 1, pB, pB + 1);
+
+                    lRoadIdx.push(pA + 1, pB + 1, pA, pA, pB + 1, pB);
+                    rRoadIdx.push(pA, pB, pA + 1, pA + 1, pB, pB + 1);
+
+                    lWalkIdx.push(pA + 1, pB + 1, pA, pA, pB + 1, pB);
+                    rWalkIdx.push(pA, pB, pA + 1, pA + 1, pB, pB + 1);
+
                     lM1Idx.push(pA + 1, pB + 1, pA, pA, pB + 1, pB);
                     rM1Idx.push(pA, pB, pA + 1, pA + 1, pB, pB + 1);
 
@@ -1364,7 +2030,19 @@
                 }
             }
 
-            // Assemble Water Mesh
+            // Assemble Caustic Pebble Riverbed Mesh (renders opaque underneath translucent water)
+            const bedGeo = new THREE.BufferGeometry();
+            bedGeo.setAttribute('position', new THREE.BufferAttribute(bedPos, 3));
+            bedGeo.setAttribute('uv', new THREE.BufferAttribute(wUv.slice(), 2));
+            bedGeo.setIndex(wIdx);
+            bedGeo.computeVertexNormals();
+            this.surfaceGeos.push(bedGeo);
+            const bedMesh = new THREE.Mesh(bedGeo, this.riverbedMat);
+            bedMesh.receiveShadow = false;
+            bedMesh.renderOrder = 0;
+            this.surfaceGroup.add(bedMesh);
+
+            // Assemble Translucent Reflective Water Mesh
             const wGeo = new THREE.BufferGeometry();
             wGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3));
             wGeo.setAttribute('uv', new THREE.BufferAttribute(wUv, 2));
@@ -1373,6 +2051,7 @@
             this.surfaceGeos.push(wGeo);
             this.waterMesh = new THREE.Mesh(wGeo, this.waterMat);
             this.waterMesh.receiveShadow = false;
+            this.waterMesh.renderOrder = 2;
             this.surfaceGroup.add(this.waterMesh);
 
             const addRibbon = (pos, uv, idx, mat, receiveShadow = true, castShadow = false, doubleSided = false) => {
@@ -1393,6 +2072,12 @@
             addRibbon(rBankPos, rBankUv, rBankIdx, this.materials.timber, true, true);
             addRibbon(lPathPos, lPathUv, lPathIdx, this.materials.towpath, true, false);
             addRibbon(rPathPos, rPathUv, rPathIdx, this.materials.towpath, true, false);
+            addRibbon(lVergePos, lVergeUv, lVergeIdx, this.materials.meadow, true, false);
+            addRibbon(rVergePos, rVergeUv, rVergeIdx, this.materials.meadow, true, false);
+            addRibbon(lRoadPos, lRoadUv, lRoadIdx, this.materials.asphalt, true, false);
+            addRibbon(rRoadPos, rRoadUv, rRoadIdx, this.materials.asphalt, true, false);
+            addRibbon(lWalkPos, lWalkUv, lWalkIdx, this.materials.towpath, true, false);
+            addRibbon(rWalkPos, rWalkUv, rWalkIdx, this.materials.towpath, true, false);
             addRibbon(lM1Pos, lM1Uv, lM1Idx, this.materials.meadow, true, false);
             addRibbon(rM1Pos, rM1Uv, rM1Idx, this.materials.meadow, true, false);
             addRibbon(lC1Pos, lC1Uv, lC1Idx, this.materials.cliffStrata, true, false);
@@ -1433,7 +2118,7 @@
 
                 for (let t = 0; t < fPos.count; t += 3) {
                     const avgY = (fPos.getY(t) + fPos.getY(t + 1) + fPos.getY(t + 2)) / 3;
-                    const blend = THREE.MathUtils.clamp((avgY - 96) / 140, 0, 1);
+                    const blend = THREE.MathUtils.clamp((avgY - 140) / 145, 0, 1);
                     tmpCol.copy(nearCol).lerp(farCol, blend);
                     const jitter = (((t * 17) % 11) - 5) * 0.007;
                     tmpCol.offsetHSL(jitter * 0.5, 0, jitter);
@@ -1470,13 +2155,26 @@
 
         buildVillageAndProps(track, profile, raceDistance) {
             this.disposeSceneryGroup();
-            this.waterfallsGroup.clear();
             this.bridgesGroup.clear();
             this.sidingsGroup.clear();
+            this.trafficGroup.children.forEach(m => { if (typeof m.dispose === 'function') m.dispose(); });
+            this.trafficGroup.clear();
             this.cloudsGroup.clear();
             this.startGateGroup.clear();
             this.finishGateGroup.clear();
             this.cloudItems = [];
+            this.trafficItems = [];
+            this.trafficLights = [];
+            this.vehicleInstMeshes = null;
+            this.trafficLightBulbMeshes = null;
+            this.activeProfile = profile;
+            this.activeRaceDistance = raceDistance;
+
+            if (!this.vehicleAssets) this.vehicleAssets = createVehicleGeometries();
+            if (!this.streetAssets) this.streetAssets = createStreetPropGeometries();
+            if (!this.dormouseAssets) this.dormouseAssets = createDormouseStatueGeometry();
+            if (!this.playgroundAssets) this.playgroundAssets = createPlaygroundGeometries();
+            if (!this.zoneAssets) this.zoneAssets = createFootballAndIndustrialGeometries();
 
             if (!this.sceneryBuckets) {
                 const cloudPuffRng = createSeededRandom(7331);
@@ -1498,15 +2196,16 @@
                 this.sceneryBuckets = {
                     geos: {
                         box: new THREE.BoxGeometry(1, 1, 1),
-                        wallBox: makeScaledBoxGeo(50, 31, 30, 11.5),
-                        terraceBox: makeScaledBoxGeo(72, 31, 30, 12.0),
-                        garageBox: makeScaledBoxGeo(22, 17, 24, 10.5),
-                        lowWallBox: makeScaledBoxGeo(26, 6.2, 2.2, 9.5),
+                        wallBox: makeScaledBoxGeo(80, 50, 48, 13.5),
+                        terraceBox: makeScaledBoxGeo(116, 50, 48, 14.0),
+                        garageBox: makeScaledBoxGeo(36, 28, 38, 12.0),
+                        lowWallBox: makeScaledBoxGeo(36, 8.2, 3.0, 11.0),
+                        containerBox: makeScaledBoxGeo(34, 14, 14, 10.0),
                         sidingBackBox: new THREE.BoxGeometry(1, 1, 1),
-                        gableRoof: createGableRoofGeometry(3.8, 2.2),
-                        terraceRoof: createGableRoofGeometry(5.5, 2.2),
-                        dormerRoof: createGableRoofGeometry(1.8, 1.4),
-                        gableWall: createGableTriangleGeometry(2.6, 1.6),
+                        gableRoof: createGableRoofGeometry(4.8, 2.8),
+                        terraceRoof: createGableRoofGeometry(6.8, 2.8),
+                        dormerRoof: createGableRoofGeometry(2.2, 1.6),
+                        gableWall: createGableTriangleGeometry(3.2, 1.9),
                         windowPane: new THREE.BoxGeometry(1, 1, 1),
                         doorPane: new THREE.BoxGeometry(1, 1, 1),
                         garagePane: new THREE.BoxGeometry(1, 1, 1),
@@ -1519,6 +2218,31 @@
                         bushCluster: createBushClusterGeometry(),
                         paddockFence: createPaddockFenceGeometry(),
                         pennant: createPennantGeometry(),
+                        rockBoulder: createRockBoulderGeometry(),
+                        streetLight: this.streetAssets.streetLight,
+                        trafficLight: this.streetAssets.trafficLight,
+                        belishaBeacon: this.streetAssets.belishaBeacon,
+                        trafficCone: this.streetAssets.trafficCone,
+                        phoneBox: this.streetAssets.phoneBox,
+                        postBox: this.streetAssets.postBox,
+                        picnicTable: this.streetAssets.picnicTable,
+                        noticeBoard: this.streetAssets.noticeBoard,
+                        litterBin: this.streetAssets.litterBin,
+                        dormouseBody: this.dormouseAssets.bodyGeo,
+                        dormouseEyes: this.dormouseAssets.eyeGeo,
+                        swingSet: this.playgroundAssets.swingSet,
+                        slideTower: this.playgroundAssets.slideTower,
+                        roundabout: this.playgroundAssets.roundabout,
+                        monkeyBars: this.playgroundAssets.monkeyBars,
+                        seesaw: this.playgroundAssets.seesaw,
+                        duckRider: this.playgroundAssets.duckRider,
+                        colorFence: this.playgroundAssets.colorFence,
+                        goalPost: this.zoneAssets.goalPost,
+                        floodlight: this.zoneAssets.floodlight,
+                        chainFence: this.zoneAssets.chainFence,
+                        waterTower: this.zoneAssets.waterTower,
+                        forklift: this.vehicleAssets.forklift,
+                        vanStatic: this.vehicleAssets.deliveryVan,
                         cloud: new THREE.IcosahedronGeometry(1.0, 1)
                     },
                     mats: {
@@ -1535,6 +2259,11 @@
                         foliage: this.materials.foliage,
                         foliageLush: this.materials.foliageLush,
                         bunting: this.materials.bunting,
+                        cliffStrata: this.materials.cliffStrata,
+                        plainTarmac: this.materials.plainTarmac,
+                        chromeSculpture: this.materials.chromeSculpture,
+                        vertexColorPbr: this.materials.vertexColorPbr,
+                        corrugatedMetal: this.materials.corrugatedMetal,
                         cloud: this.materials.cloud
                     }
                 };
@@ -1558,52 +2287,75 @@
 
             const rng = createSeededRandom((RIVER_TRACKS.indexOf(track) + 1) * 8191);
             const trackSeed = (RIVER_TRACKS.indexOf(track) + 1) * 1.37;
-            const isNearBridge = (z) => this.bridgeZPositions.some(bz => Math.abs(z - bz) < 58);
-            const waterfallSites = [[560, -1], [1780, -1], [2320, 1], [3150, -1], [3860, 1]];
-            const isInWaterfallVista = (z, side) => waterfallSites.some(([wz, wSide]) => wSide === side && Math.abs(z - wz) < 88);
+            const isNearBridge = (z) => this.bridgeZPositions.some(bz => Math.abs(z - bz) < 62);
+            const tier1Y = (off) => 7.25 + THREE.MathUtils.clamp((off - 154.0) / (335.0 - 154.0), 0, 1) * (11.5 - 7.25);
+            const tier2Y = (off) => 66.0 + THREE.MathUtils.clamp((off - 372.0) / (580.0 - 372.0), 0, 1) * (76.0 - 66.0);
 
-            // 1. Heavy Timber Embankment Pilings (every 10m along bank edges, reaching y = 8.4m)
+            // Special residential-punctuating zones (~17% coverage, preserving ~83% British village & countryside)
+            const isInSpecialZone = (z, side) => {
+                if (side === -1) {
+                    return (z > 440 && z < 740)     // Silver Dormouse Statue Plaza
+                        || (z > 1700 && z < 2140)   // Village Football Pitch
+                        || (z > 3500 && z < 3800);  // Playground 2
+                }
+                return (z > 1430 && z < 1730)       // Playground 1
+                    || (z > 2740 && z < 3360);      // Quack Industrial Park
+            };
+
+            // 1. Heavy Timber Embankment Pilings (every 10m along bank edges, y = 8.4m) + Submerged Riverbed Boulders
             for (let z = -560; z <= raceDistance + 420; z += 10) {
                 const pt = profile.getPoint(z);
                 for (const side of [-1, 1]) {
                     const px = pt.x + side * 60.5 * pt.right.x;
                     const pz = pt.z + side * 60.5 * pt.right.z;
                     addInst('woodTrim', 'box', px, 3.6, pz, 1.4, 9.4, 1.4, 0x6b472b, 0, pt.heading, 0, false);
+
+                    // Subtle underwater riverbed stones visible through translucent shallow water
+                    if (z > -200 && z < raceDistance + 200 && (Math.abs(z) % 40 === 0) && rng() > 0.35) {
+                        const rLat = 36 + rng() * 19;
+                        const depthU = 0.5 + (side * rLat) / 120.0;
+                        const bedDepth = -0.65 - Math.pow(Math.sin(depthU * Math.PI), 0.75) * 3.85;
+                        const rScale = 2.0 + rng() * 2.2;
+                        addInst(
+                            'cliffStrata', 'rockBoulder',
+                            pt.x + side * rLat * pt.right.x,
+                            bedDepth + rScale * 0.35,
+                            pt.z + side * rLat * pt.right.z,
+                            rScale * 1.25, rScale * 0.78, rScale,
+                            0x6e786c, 0, rng() * 6.28, 0, false
+                        );
+                    }
                 }
             }
 
-            // 2. Monumental 5-Archetype British Houses (48m–56m tall, matched to the 48.5m bridge!)
-            const spawnBritishHouse = (cx, cy, cz, yaw, archetype) => {
+            // 2. Monumental 5-Archetype British Houses (scaled up ~78–92m tall, dwarfing the 48.5m bridge!)
+            const spawnBritishHouse = (cx, cy, cz, yaw, archetype, scale = 1.62) => {
                 const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+                const s = scale;
                 const place = (matKey, geoKey, lx, ly, lz, sx, sy, sz, col, lry = 0, lrx = 0, castShadow = true) => {
-                    const wx = cx + lx * cosY + lz * sinY;
-                    const wz = cz - lx * sinY + lz * cosY;
-                    addInst(matKey, geoKey, wx, cy + ly, wz, sx, sy, sz, col, lrx, yaw + lry, 0, castShadow);
+                    const wx = cx + (lx * s) * cosY + (lz * s) * sinY;
+                    const wz = cz - (lx * s) * sinY + (lz * s) * cosY;
+                    addInst(matKey, geoKey, wx, cy + ly * s, wz, sx * s, sy * s, sz * s, col, lrx, yaw + lry, 0, castShadow);
                 };
 
                 const arch = archetype % 5;
 
                 if (arch === 0) {
-                    // ARCHETYPE 0: Grand Red-Brick British Terrace Row (Reference Image 3)
                     const W = 72, H = 31, D = 30, roofH = 17;
                     place('brick', 'terraceBox', 0, H / 2, 0, W, H, D, 0xd8a894);
                     place('brick', 'gableWall', 0, H, 0, D, roofH, W, 0xd8a894, Math.PI / 2);
                     place('roofSlate', 'terraceRoof', 0, H - 0.1, 0, D + 1.0, roofH + 0.5, W + 1.2, 0xbec9d6, Math.PI / 2);
-                    // Eaves dark gutter fascia
                     place('woodTrim', 'box', 0, H - 0.3, D / 2 + 0.5, W + 1.4, 0.9, 1.0, 0x2a313a, 0, 0, false);
-                    // Twin chimneys + pots
                     for (const chx of [-W * 0.42, W * 0.42]) {
                         place('brick', 'lowWallBox', chx, H + roofH * 0.65, -2, 4.6, 12.0, 4.6, 0xd4a490);
                         place('woodTrim', 'cyl', chx, H + roofH * 0.65 + 7.2, -2, 1.8, 2.6, 1.8, 0xb04d2a, 0, 0, false);
                     }
-                    // 6 upper multi-pane sash windows with stone lintels & sills
                     const winZ = D / 2 + 0.25;
                     for (const wx of [-28, -17, -6, 6, 17, 28]) {
                         place('windowSash', 'windowPane', wx, 22.5, winZ, 6.2, 7.2, 0.6, 0xffffff, 0, 0, false);
                         place('stone', 'box', wx, 26.6, winZ + 0.15, 7.0, 1.0, 0.9, 0xd8ccb4, 0, 0, false);
                         place('stone', 'box', wx, 18.5, winZ + 0.2, 7.0, 0.9, 1.1, 0xd8ccb4, 0, 0, false);
                     }
-                    // 3 front doors + tiled canopy hoods + 3 wide triple ground-floor windows + stone steps + flower pots
                     const doorXs = [-16, 0, 16];
                     const doorCols = [0x1c3148, 0xf2ede0, 0x526474];
                     doorXs.forEach((dx, di) => {
@@ -1617,30 +2369,25 @@
                         place('stone', 'box', wx, 12.9, winZ + 0.15, 9.6, 1.0, 0.9, 0xd8ccb4, 0, 0, false);
                         place('stone', 'box', wx, 4.4, winZ + 0.2, 9.6, 0.9, 1.1, 0xd8ccb4, 0, 0, false);
                     }
-                    // Potted floral planters along front paving
                     for (const px of [-22, -10, 6, 22]) {
                         place('woodTrim', 'cyl', px, 1.2, winZ + 4.0, 2.4, 2.2, 2.4, 0xb55d3a, 0, 0, false);
                         place('foliageLush', 'bushCluster', px, 2.4, winZ + 4.0, 2.8, 2.4, 2.8, (px % 4 === 0) ? 0xf25c84 : 0xffcc29, 0, 0, false);
                     }
                 } else if (arch === 1) {
-                    // ARCHETYPE 1: Cream-over-Brick Cross-Gable House + Iron Front Railings & Hedges (Reference Image 4)
                     const W = 54, H = 32, D = 32, roofH = 19;
                     place('brick', 'wallBox', 0, 7.8, 0, W, 15.6, D, 0xd8a894);
                     place('stucco', 'wallBox', 0, 23.8, 0, W + 0.2, 16.4, D + 0.2, 0xf2e4bc);
                     place('stucco', 'gableWall', 0, H, 0, D, roofH, W, 0xf2e4bc, Math.PI / 2);
                     place('roofTerracotta', 'gableRoof', 0, H - 0.1, 0, D + 1.0, roofH + 0.5, W + 1.2, 0xd89d7c, Math.PI / 2);
 
-                    // Projecting left cross-gable front wing
                     place('brick', 'wallBox', -12.5, 7.8, 9.5, 25, 15.6, 19, 0xd8a894);
                     place('stucco', 'wallBox', -12.5, 23.8, 9.5, 25.2, 16.4, 19.2, 0xf2e4bc);
                     place('stucco', 'gableWall', -12.5, H, 9.5, 25.2, roofH * 0.92, 19.2, 0xf2e4bc);
                     place('roofTerracotta', 'dormerRoof', -12.5, H - 0.1, 9.5, 26.4, roofH * 0.96, 20.4, 0xd89d7c);
 
-                    // Brick chimney + terracotta pots
                     place('brick', 'lowWallBox', -12.5, H + roofH * 0.86, 4.0, 4.4, 10.5, 4.4, 0xd4a490);
                     place('woodTrim', 'cyl', -12.5, H + roofH * 0.86 + 6.2, 4.0, 1.7, 2.4, 1.7, 0xb04d2a, 0, 0, false);
 
-                    // Windows & flat-roofed porch hood
                     place('windowSash', 'windowPane', -12.5, 23.8, 19.3, 6.8, 7.8, 0.6, 0xffffff, 0, 0, false);
                     place('windowSash', 'windowPane', -12.5, 8.2, 19.3, 6.8, 7.8, 0.6, 0xffffff, 0, 0, false);
                     place('windowSash', 'windowPane', 12.5, 23.8, D / 2 + 0.25, 6.8, 7.8, 0.6, 0xffffff, 0, 0, false);
@@ -1649,7 +2396,6 @@
                     const doorZ = D / 2 + 0.25;
                     place('doorPanel', 'doorPane', 4.5, 6.2, doorZ, 5.4, 12.2, 0.6, 0xadb8c4, 0, 0, false);
                     place('stone', 'box', 4.5, 13.4, doorZ + 1.8, 10.5, 1.5, 4.8, 0xd6ccb6, 0, 0, false);
-                    // Green clipped boxwood topiary pots + black iron fence + clipped hedges
                     for (const tx of [0.2, 8.8]) {
                         place('woodTrim', 'cyl', tx, 1.3, doorZ + 2.4, 2.2, 2.4, 2.2, 0xc0683c, 0, 0, false);
                         place('foliageLush', 'teardropConifer', tx, 3.0, doorZ + 2.4, 2.8, 3.6, 2.8, 0x459436, 0, 0, false);
@@ -1660,29 +2406,24 @@
                     place('foliageLush', 'bushCluster', -14.0, 0.4, fenceZ - 2.2, 16.0, 4.2, 4.2, 0x5c964d, 0, 0, false);
                     place('foliageLush', 'bushCluster',  16.0, 0.4, fenceZ - 2.2, 16.0, 4.2, 4.2, 0x5c964d, 0, 0, false);
                 } else if (arch === 2) {
-                    // ARCHETYPE 2: Red-Brick Dormer House + Attached Garage & Brick Garden Wall (Reference Image 5)
                     const W = 44, H = 32, D = 30, roofH = 18;
                     place('brick', 'wallBox', 4.0, H / 2, 0, W, H, D, 0xd69b84);
                     place('brick', 'gableWall', 4.0, H, 0, D, roofH, W, 0xd69b84, Math.PI / 2);
                     place('roofTerracotta', 'gableRoof', 4.0, H - 0.1, 0, D + 1.0, roofH + 0.5, W + 1.2, 0xe89c72, Math.PI / 2);
 
-                    // Pitched terracotta roof dormer on right upper slope
                     place('stucco', 'box', 14.5, H + 5.8, D * 0.27, 8.6, 7.6, 8.2, 0xf2eee6);
                     place('roofTerracotta', 'dormerRoof', 14.5, H + 9.4, D * 0.27, 9.4, 4.6, 8.8, 0xe89c72);
                     place('windowSash', 'windowPane', 14.5, H + 5.8, D * 0.27 + 4.2, 5.6, 5.2, 0.6, 0xffffff, 0, 0, false);
 
-                    // Chimney
                     place('brick', 'lowWallBox', -12.0, H + roofH * 0.72, -1.0, 4.4, 11.5, 4.4, 0xd0927c);
                     place('woodTrim', 'cyl', -12.0, H + roofH * 0.72 + 6.8, -1.0, 1.7, 2.4, 1.7, 0xb04d2a, 0, 0, false);
 
-                    // Attached single garage on left (-27m) + driveway paving + white ribbed door
                     place('brick', 'garageBox', -27.5, 8.5, 2.0, 22, 17, 24, 0xd69b84);
                     place('brick', 'gableWall', -27.5, 17.0, 2.0, 22, 7.8, 24, 0xd69b84);
                     place('roofTerracotta', 'dormerRoof', -27.5, 16.9, 2.0, 23.2, 8.2, 25.2, 0xe89c72);
                     place('garageDoor', 'garagePane', -27.5, 7.2, 14.2, 14.5, 12.8, 0.6, 0xffffff, 0, 0, false);
-                    place('brick', 'lowWallBox', -27.5, 0.25, 22.0, 18.0, 0.5, 14.0, 0xdcb498, 0, 0, false);
+                    place('plainTarmac', 'box', -27.5, 0.25, 22.0, 18.0, 0.5, 16.0, 0xffffff, 0, 0, false);
 
-                    // Upper & lower sash windows + front door + porch
                     const winZ = D / 2 + 0.25;
                     for (const wx of [-4.0, 13.5]) {
                         place('windowSash', 'windowPane', wx, 22.5, winZ, 7.6, 7.0, 0.6, 0xffffff, 0, 0, false);
@@ -1692,12 +2433,10 @@
                     place('roofTerracotta', 'dormerRoof', -2.5, 12.6, winZ + 2.4, 11.5, 4.6, 5.4, 0xe89c72, 0, 0, false);
                     place('windowSash', 'windowPane', 13.5, 8.6, winZ, 8.2, 7.4, 0.6, 0xffffff, 0, 0, false);
 
-                    // Low brick garden wall with stone coping in front of driveway/garden
                     place('brick', 'lowWallBox', -36.5, 3.0, 18.0, 2.0, 6.0, 16.0, 0xd4967e, 0, 0, false);
                     place('brick', 'lowWallBox', 14.0, 3.0, 22.0, 24.0, 6.0, 2.0, 0xd4967e, 0, 0, false);
                     place('stone', 'box', 14.0, 6.3, 22.0, 24.8, 0.9, 2.6, 0xd8ccb4, 0, 0, false);
                 } else if (arch === 3) {
-                    // ARCHETYPE 3: Buttercup Yellow Twin-Dormer Cottage + Crimson Door & Picket Fence
                     const W = 48, H = 30, D = 30, roofH = 18;
                     place('stucco', 'wallBox', 0, H / 2, 0, W, H, D, 0xe2bc48);
                     place('stucco', 'gableWall', 0, H, 0, D, roofH, W, 0xe2bc48, Math.PI / 2);
@@ -1720,13 +2459,11 @@
                     }
                     place('doorPanel', 'doorPane', 0, 6.2, winZ, 5.4, 12.2, 0.6, 0xb8242c, 0, 0, false);
                     place('roofTerracotta', 'dormerRoof', 0, 12.8, winZ + 2.0, 9.2, 4.2, 4.8, 0xeba97e, 0, 0, false);
-                    // Wooden picket fence + garden shrubs
                     place('woodTrim', 'paddockFence', -13.0, 0.2, winZ + 8.5, 17.0, 4.4, 1.0, 0x9b7048, 0, 0, false);
                     place('woodTrim', 'paddockFence',  13.0, 0.2, winZ + 8.5, 17.0, 4.4, 1.0, 0x9b7048, 0, 0, false);
                     place('foliageLush', 'bushCluster', -16.0, 0.2, winZ + 4.0, 5.5, 4.8, 5.5, 0x4ba03c, 0, 0, false);
                     place('foliageLush', 'bushCluster',  16.0, 0.2, winZ + 4.0, 5.5, 4.8, 5.5, 0x4ba03c, 0, 0, false);
                 } else {
-                    // ARCHETYPE 4: Sage / Duck-Egg Teal Slate-Roof House + Projecting Bay Window & Cotswold Stone Wall
                     const wallCol = (archetype % 2 === 0) ? 0x6ea06a : 0x3b8aa4;
                     const doorCol = (archetype % 2 === 0) ? 0xc84e38 : 0xf2f2ec;
                     const W = 50, H = 31, D = 31, roofH = 18;
@@ -1742,7 +2479,6 @@
                         place('windowSash', 'windowPane', wx, 22.0, winZ, 6.2, 6.8, 0.6, 0xffffff, 0, 0, false);
                         place('stone', 'box', wx, 18.2, winZ + 0.2, 7.0, 0.9, 1.0, 0xd8ccb4, 0, 0, false);
                     }
-                    // Projecting left bay window
                     place('stucco', 'box', -14.5, 7.2, winZ + 2.0, 10.6, 11.4, 4.2, 0xf0ede6);
                     place('windowSash', 'windowPane', -14.5, 7.6, winZ + 4.15, 8.4, 7.4, 0.6, 0xffffff, 0, 0, false);
                     place('roofSlate', 'dormerRoof', -14.5, 13.0, winZ + 2.0, 11.4, 3.8, 5.2, 0xb6c4d4, 0, 0, false);
@@ -1751,199 +2487,226 @@
                     place('roofSlate', 'dormerRoof', 0, 12.8, winZ + 2.0, 9.2, 4.2, 4.8, 0xb6c4d4, 0, 0, false);
                     place('windowSash', 'windowPane', 14.5, 8.6, winZ, 6.4, 7.2, 0.6, 0xffffff, 0, 0, false);
 
-                    // Cotswold stone garden wall + bushes
                     place('stone', 'lowWallBox', -14.5, 2.4, winZ + 8.5, 18.0, 4.8, 2.2, 0xdcd2b8, 0, 0, false);
                     place('stone', 'lowWallBox',  14.5, 2.4, winZ + 8.5, 18.0, 4.8, 2.2, 0xdcd2b8, 0, 0, false);
                     place('foliageLush', 'bushCluster', -15.0, 0.2, winZ + 5.2, 5.8, 4.8, 5.8, 0x459436, 0, 0, false);
                 }
             };
 
-            // 3. Sculpted Multi-Lobe Trees & Shrubs (52m–92m tall!)
+            // 3. Towering Sculpted Low-Poly Trees (90m–160m tall!)
             const spawnLowPolyTree = (x, y, z, scale, variant) => {
                 if (variant === 0) {
-                    // Multi-Lobe British Oak (height ~2.05 * scale -> 55..90m!)
                     addInst('woodTrim', 'trunkFlared', x, y + scale * 0.45, z, scale * 0.28, scale * 0.95, scale * 0.28, 0x6f4b2f);
                     addInst('foliageLush', 'multiCrown', x, y + scale * 1.15, z, scale * 1.45, scale * 1.38, scale * 1.45, 0x56b242, 0, rng() * 6.28, 0);
                 } else if (variant === 1) {
-                    // Sculpted Golden-Olive Conifer (Image 4 right-side conifer!)
                     addInst('woodTrim', 'trunkFlared', x, y + scale * 0.35, z, scale * 0.24, scale * 0.72, scale * 0.24, 0x6b472b);
                     addInst('foliageLush', 'teardropConifer', x, y + scale * 0.70, z, scale * 1.18, scale * 1.28, scale * 1.18, 0xa8cf38, 0, rng() * 6.28, 0);
                 } else if (variant === 2) {
-                    // 4-Tier British Pine/Spruce
                     addInst('woodTrim', 'trunkFlared', x, y + scale * 0.32, z, scale * 0.25, scale * 0.70, scale * 0.25, 0x694529);
                     addInst('foliage', 'cone', x, y + scale * 0.85, z, scale * 1.24, scale * 0.92, scale * 1.24, 0x3b8434);
                     addInst('foliage', 'cone', x, y + scale * 1.30, z, scale * 0.98, scale * 0.84, scale * 0.98, 0x45943c);
                     addInst('foliage', 'cone', x, y + scale * 1.72, z, scale * 0.72, scale * 0.74, scale * 0.72, 0x52a648);
                     addInst('foliage', 'cone', x, y + scale * 2.10, z, scale * 0.46, scale * 0.62, scale * 0.46, 0x5fb854);
                 } else {
-                    // Autumn Gold / Emerald Oak Accent
                     const crownCol = (rng() > 0.35) ? 0x62bd46 : 0xe4b534;
                     addInst('woodTrim', 'trunkFlared', x, y + scale * 0.45, z, scale * 0.28, scale * 0.95, scale * 0.28, 0x765032);
                     addInst('foliageLush', 'multiCrown', x, y + scale * 1.15, z, scale * 1.38, scale * 1.34, scale * 1.38, crownCol, 0, rng() * 6.28, 0);
                 }
             };
 
-            // 4. Populate Lower Village Terrace (Tier 1: offset 128..164m), Upper Terrace (Tier 2: 265..345m) & Distant Ridge Groves
-            for (let z = -680; z <= raceDistance + 520; z += 108) {
-                if (isNearBridge(z) || Math.abs(z + 460) < 58) continue;
+            // 4. Populate Residential Countryside + Connected Driveways, Street Lights, Towpath Furniture & Cliff Boulders
+            for (let z = -680; z <= raceDistance + 520; z += 156) {
+                if (isNearBridge(z) || Math.abs(z + 460) < 62) continue;
                 const pt = profile.getPoint(z);
 
                 for (const side of [-1, 1]) {
                     const riverFaceYaw = (side === -1) ? (pt.heading + Math.PI / 2) : (pt.heading - Math.PI / 2);
+                    const inZone = isInSpecialZone(z, side);
 
-                    // Tier 1 Grand British Houses (~85% density along meadows; keep clear in front of cliff waterfalls)
-                    if (!isInWaterfallVista(z, side) && rng() > 0.14) {
-                        const off1 = 132 + rng() * 26;
+                    // Tier 1 Grand British Houses (~1.62x bigger, offset 216..244m, connected to front sidewalk by driveway)
+                    if (!inZone && rng() > 0.14) {
+                        const off1 = 216 + rng() * 28;
                         const hx = pt.x + side * off1 * pt.right.x;
                         const hz = pt.z + side * off1 * pt.right.z;
-                        const hy = 7.2 + ((off1 - 94) / (205 - 94)) * (9.6 - 7.2) - 0.15;
+                        const hy = tier1Y(off1) - 0.15;
                         const arch = Math.floor(rng() * 5);
-                        spawnBritishHouse(hx, hy, hz, riverFaceYaw + (rng() - 0.5) * 0.10, arch);
+                        spawnBritishHouse(hx, hy, hz, riverFaceYaw + (rng() - 0.5) * 0.08, arch, 1.62);
+
+                        // Driveway / garden path connecting front gate (154m) straight to house
+                        const pathMid = (154 + off1 - 24) * 0.5;
+                        const pathLen = Math.max(12, off1 - 24 - 152);
+                        addInst(
+                            'plainTarmac', 'box',
+                            pt.x + side * pathMid * pt.right.x, tier1Y(pathMid) + 0.06, pt.z + side * pathMid * pt.right.z,
+                            14.0, 0.35, pathLen, 0xffffff, 0, riverFaceYaw, 0, false
+                        );
                     }
 
-                    // Towering Multi-Lobe Trees beside Tier 1 Houses (52m–80m tall!)
+                    // Towering Multi-Lobe Trees beside Tier 1 Houses (90m–140m tall!)
                     for (let ti = 0; ti < 2; ti++) {
-                        if (rng() > 0.18) {
-                            const txOff = 104 + rng() * 78;
-                            const tz = z + 42 + ti * 24 + (rng() - 0.5) * 16;
-                            if (!isNearBridge(tz) && Math.abs(tz + 460) >= 58 && !isInWaterfallVista(tz, side)) {
+                        if (rng() > 0.14) {
+                            const txOff = 176 + rng() * 145;
+                            const tz = z + 56 + ti * 38 + (rng() - 0.5) * 18;
+                            if (!isNearBridge(tz) && Math.abs(tz + 460) >= 62 && !isInSpecialZone(tz, side)) {
                                 const tPt = profile.getPoint(tz);
-                                const ty = 7.2 + ((txOff - 94) / (205 - 94)) * (9.6 - 7.2) - 0.1;
                                 spawnLowPolyTree(
                                     tPt.x + side * txOff * tPt.right.x,
-                                    ty,
+                                    tier1Y(txOff) - 0.15,
                                     tPt.z + side * txOff * tPt.right.z,
-                                    26.0 + rng() * 14.0,
+                                    44.0 + rng() * 24.0,
                                     Math.floor(rng() * 4)
                                 );
                             }
                         }
                     }
 
-                    // Lush Towpath Bushes, Wildflowers, Tall Heritage Green Streetlamps (18m) & Park Benches (10m)
-                    const bOff = 89.0;
-                    const lampPt = profile.getPoint(z);
-                    const lx = lampPt.x + side * 88.0 * lampPt.right.x;
-                    const lz = lampPt.z + side * 88.0 * lampPt.right.z;
-                    addInst('woodTrim', 'cyl', lx, 7.2 + 9.0, lz, 0.95, 18.0, 0.95, 0x1b5c3e, 0, 0, 0, false);
-                    addInst('woodTrim', 'box', lx, 7.2 + 18.5, lz, 2.3, 2.6, 2.3, 0xfff3a8, 0, 0, 0, false);
-
-                    const benchPt = profile.getPoint(z + 28);
-                    const bx = benchPt.x + side * 83.5 * benchPt.right.x;
-                    const bz = benchPt.z + side * 83.5 * benchPt.right.z;
-                    addInst('woodTrim', 'box', bx, 7.2 + 1.8, bz, 9.5, 1.8, 3.4, 0x936640, 0, riverFaceYaw, 0, false);
-                    addInst('woodTrim', 'box', bx, 7.2 + 3.6, bz, 9.5, 2.0, 0.7, 0x7b5332, 0, riverFaceYaw, 0, false);
-
-                    // Roadside garden bushes & flower patches near promenade edge
-                    for (let fb = 0; fb < 2; fb++) {
-                        const fz = z + 16 + fb * 46;
-                        const fPt = profile.getPoint(fz);
-                        const fx = fPt.x + side * (bOff + 4 + rng() * 5) * fPt.right.x;
-                        const fzW = fPt.z + side * (bOff + 4 + rng() * 5) * fPt.right.z;
-                        addInst('foliageLush', 'bushCluster', fx, 7.0, fzW, 4.6 + rng() * 2.5, 4.2 + rng() * 2.0, 4.6 + rng() * 2.5, 0x4ca23c, 0, rng() * 6, 0, false);
-                        if (rng() > 0.35) {
-                            const fCol = (rng() > 0.5) ? 0xffd026 : 0xf45d88;
-                            addInst('woodTrim', 'crown', fx + side * 2.5, 7.8, fzW + 2.5, 1.4, 1.2, 1.4, fCol, 0, 0, 0, false);
-                        }
-                    }
-
-                    // Tier 2 Upper Meadow Cottages (offset 270..340m, y ~ 45.5..48m)
-                    if (rng() > 0.30) {
-                        const off2 = 278 + rng() * 56;
-                        const tz2 = z + 38 + (rng() - 0.5) * 26;
-                        const pt2 = profile.getPoint(tz2);
-                        const hy2 = 44.0 + ((off2 - 226) / (405 - 226)) * (50.0 - 44.0) - 0.15;
-                        const yaw2 = (side === -1) ? (pt2.heading + Math.PI / 2) : (pt2.heading - Math.PI / 2);
-                        spawnBritishHouse(
-                            pt2.x + side * off2 * pt2.right.x,
-                            hy2,
-                            pt2.z + side * off2 * pt2.right.z,
-                            yaw2 + (rng() - 0.5) * 0.22,
-                            Math.floor(rng() * 5)
+                    // Craggy Limestone Boulders at Cliff 1 base
+                    if (rng() > 0.35) {
+                        const brZ = z + (rng() - 0.5) * 70;
+                        const brPt = profile.getPoint(brZ);
+                        const brOff = 328 + rng() * 16;
+                        const bScale = 12.0 + rng() * 11.0;
+                        addInst(
+                            'cliffStrata', 'rockBoulder',
+                            brPt.x + side * brOff * brPt.right.x, tier1Y(brOff) + bScale * 0.32, brPt.z + side * brOff * brPt.right.z,
+                            bScale * 1.25, bScale * 0.85, bScale, 0xd8c6aa, 0, rng() * 6.28, 0, false
                         );
                     }
 
-                    // Tier 2 Trees + Paddock Fence Segments (Reference Image 3 cliffside fences!)
+                    // Tall Arching British Street Lights flanking BOTH kerbs of the Asphalt Road
+                    for (const lOff of [0, 78]) {
+                        const slZ = z + lOff;
+                        if (isNearBridge(slZ) || Math.abs(slZ + 460) < 55) continue;
+                        const slPt = profile.getPoint(slZ);
+                        addInst(
+                            'vertexColorPbr', 'streetLight',
+                            slPt.x + side * 144.2 * slPt.right.x, 7.25, slPt.z + side * 144.2 * slPt.right.z,
+                            1.0, 1.0, 1.0, 0xffffff, 0, (side === -1) ? slPt.heading : (slPt.heading + Math.PI), 0, false
+                        );
+                        if (lOff === 0) {
+                            addInst(
+                                'vertexColorPbr', 'streetLight',
+                                slPt.x + side * 103.8 * slPt.right.x, 7.22, slPt.z + side * 103.8 * slPt.right.z,
+                                1.0, 1.0, 1.0, 0xffffff, 0, (side === -1) ? (slPt.heading + Math.PI) : slPt.heading, 0, false
+                            );
+                        }
+                    }
+
+                    // Riverside Towpath Park Benches, Bushes & Wildflowers (84 .. 96m grass verge)
+                    const benchPt = profile.getPoint(z + 32);
+                    const bx = benchPt.x + side * 83.0 * benchPt.right.x;
+                    const bz = benchPt.z + side * 83.0 * benchPt.right.z;
+                    addInst('woodTrim', 'box', bx, 7.2 + 1.8, bz, 9.5, 1.8, 3.4, 0x936640, 0, riverFaceYaw, 0, false);
+                    addInst('woodTrim', 'box', bx, 7.2 + 3.6, bz, 9.5, 2.0, 0.7, 0x7b5332, 0, riverFaceYaw, 0, false);
+
+                    for (let fb = 0; fb < 2; fb++) {
+                        const fz = z + 18 + fb * 68;
+                        if (isNearBridge(fz)) continue;
+                        const fPt = profile.getPoint(fz);
+                        const fOff = 89.0 + rng() * 6.0;
+                        const fx = fPt.x + side * fOff * fPt.right.x;
+                        const fzW = fPt.z + side * fOff * fPt.right.z;
+                        addInst('foliageLush', 'bushCluster', fx, 7.0, fzW, 5.2 + rng() * 2.5, 4.6 + rng() * 2.0, 5.2 + rng() * 2.5, 0x4ca23c, 0, rng() * 6, 0, false);
+                        if (rng() > 0.35) {
+                            const fCol = (rng() > 0.5) ? 0xffd026 : 0xf45d88;
+                            addInst('woodTrim', 'crown', fx + side * 2.6, 7.9, fzW + 2.5, 1.5, 1.3, 1.5, fCol, 0, 0, 0, false);
+                        }
+                    }
+
+                    // Tier 2 Upper Meadow Cottages (offset 435..525m, y = 66..76m, scaled 1.48x!)
+                    if (rng() > 0.28) {
+                        const off2 = 435 + rng() * 88;
+                        const tz2 = z + 42 + (rng() - 0.5) * 32;
+                        const pt2 = profile.getPoint(tz2);
+                        const yaw2 = (side === -1) ? (pt2.heading + Math.PI / 2) : (pt2.heading - Math.PI / 2);
+                        spawnBritishHouse(
+                            pt2.x + side * off2 * pt2.right.x,
+                            tier2Y(off2) - 0.15,
+                            pt2.z + side * off2 * pt2.right.z,
+                            yaw2 + (rng() - 0.5) * 0.22,
+                            Math.floor(rng() * 5),
+                            1.48
+                        );
+                    }
+
+                    // Tier 2 Giant Trees + Paddock Fence Segments (105..160m tall!)
                     for (let t2i = 0; t2i < 2; t2i++) {
-                        if (rng() > 0.22) {
-                            const t2Off = 242 + rng() * 145;
-                            const t2Z = z - 24 + t2i * 52 + (rng() - 0.5) * 20;
+                        if (rng() > 0.18) {
+                            const t2Off = 392 + rng() * 175;
+                            const t2Z = z - 32 + t2i * 68 + (rng() - 0.5) * 24;
                             const t2Pt = profile.getPoint(t2Z);
-                            const ty2 = 44.0 + ((t2Off - 226) / (405 - 226)) * (50.0 - 44.0) - 0.15;
                             spawnLowPolyTree(
                                 t2Pt.x + side * t2Off * t2Pt.right.x,
-                                ty2,
+                                tier2Y(t2Off) - 0.15,
                                 t2Pt.z + side * t2Off * t2Pt.right.z,
-                                31.0 + rng() * 16.0,
+                                52.0 + rng() * 26.0,
                                 Math.floor(rng() * 4)
                             );
                         }
                     }
 
-                    // Paddock Fence along Cliff 1 rim edge (offset ~232m, y = 44.1m)
                     if (rng() > 0.35) {
-                        const fzRim = z + 18;
+                        const fzRim = z + 24;
                         const rimPt = profile.getPoint(fzRim);
                         const cliffWave = (side === -1)
-                            ? (Math.sin(fzRim * 0.0045 + trackSeed) * 10.0 + Math.cos(fzRim * 0.011) * 4.5)
-                            : (Math.sin(fzRim * 0.0042 + trackSeed + 2.1) * 10.0 + Math.cos(fzRim * 0.010 + 1.1) * 4.5);
-                        const rimOff = 228.0 + cliffWave;
+                            ? (Math.sin(fzRim * 0.0045 + trackSeed) * 12.0 + Math.cos(fzRim * 0.013) * 5.5)
+                            : (Math.sin(fzRim * 0.0042 + trackSeed + 2.1) * 12.0 + Math.cos(fzRim * 0.012 + 1.1) * 5.5);
+                        const rimOff = 378.0 + cliffWave;
                         addInst(
                             'woodTrim', 'paddockFence',
                             rimPt.x + side * rimOff * rimPt.right.x,
-                            44.1,
+                            66.15,
                             rimPt.z + side * rimOff * rimPt.right.z,
-                            24.0, 5.2, 2.2,
+                            28.0, 6.2, 2.5,
                             0xc69866,
                             0, rimPt.heading + Math.PI / 2, 0, false
                         );
                     }
 
-                    // Distant Hilltop Trees on Upper Bluff / Horizon Hills (offset 465..740m, height ~102..160m)
-                    if (rng() > 0.40) {
-                        const t3Off = 470 + rng() * 240;
-                        const t3Z = z + (rng() - 0.5) * 40;
+                    // Distant Hilltop Trees on Upper Bluff / Horizon Hills (offset 675..960m, y ~ 144..185m)
+                    if (rng() > 0.35) {
+                        const t3Off = 675 + rng() * 280;
+                        const t3Z = z + (rng() - 0.5) * 45;
                         const t3Pt = profile.getPoint(t3Z);
-                        const ty3 = 99.0 + ((t3Off - 448) / 300) * 32.0;
+                        const ty3 = 143.0 + ((t3Off - 645) / 360) * 38.0;
                         spawnLowPolyTree(
                             t3Pt.x + side * t3Off * t3Pt.right.x,
                             ty3,
                             t3Pt.z + side * t3Off * t3Pt.right.z,
-                            34.0 + rng() * 18.0,
+                            56.0 + rng() * 28.0,
                             Math.floor(rng() * 4)
                         );
                     }
                 }
             }
 
-            // 5. Iconic Rounded Mario-Kart-Style Distant Green Hill Domes & Cotswold Stone Watchtowers
+            // 5. Iconic Rounded Distant Green Hill Domes & Cotswold Stone Watchtowers on Tier-2 Bluffs
             for (const [hz, side, hOff, rad, height] of [
-                [780, -1, 650, 235, 165],
-                [1520, 1, 720, 255, 180],
-                [2350, -1, 700, 245, 170],
-                [3150, 1, 750, 265, 185],
-                [3980, -1, 690, 240, 165]
+                [780, -1, 880, 265, 195],
+                [1520, 1, 950, 285, 210],
+                [2350, -1, 920, 275, 200],
+                [3150, 1, 980, 295, 215],
+                [3980, -1, 900, 270, 195]
             ]) {
                 const hp = profile.getPoint(hz);
                 const hx = hp.x + side * hOff * hp.right.x;
                 const hzW = hp.z + side * hOff * hp.right.z;
-                addInst('foliage', 'crown', hx, 92 + height * 0.28, hzW, rad, height, rad, 0x4ca23f, 0, 0, 0, false);
-                addInst('foliage', 'crown', hx + side * 65 * hp.right.x + 85 * hp.tangent.x, 86 + height * 0.20, hzW + side * 65 * hp.right.z + 85 * hp.tangent.z, rad * 0.72, height * 0.74, rad * 0.72, 0x57b547, 0, 0, 0, false);
+                addInst('foliage', 'crown', hx, 138 + height * 0.28, hzW, rad, height, rad, 0x4ca23f, 0, 0, 0, false);
+                addInst('foliage', 'crown', hx + side * 75 * hp.right.x + 95 * hp.tangent.x, 130 + height * 0.20, hzW + side * 75 * hp.right.z + 95 * hp.tangent.z, rad * 0.72, height * 0.74, rad * 0.72, 0x57b547, 0, 0, 0, false);
             }
 
-            // Two Cotswold White-Stone Village Watchtowers with Flags on Tier-2 Bluffs
-            for (const [twZ, side, twOff] of [[1880, -1, 285], [3360, 1, 290]]) {
+            for (const [twZ, side, twOff] of [[1650, -1, 445], [3360, 1, 455]]) {
                 const twPt = profile.getPoint(twZ);
                 const tx = twPt.x + side * twOff * twPt.right.x;
                 const tz = twPt.z + side * twOff * twPt.right.z;
-                const ty = 48.0;
-                addInst('stone', 'cyl', tx, ty + 32, tz, 24, 64, 24, 0xf2ece0, 0, 0, 0, true);
-                addInst('stone', 'cyl', tx, ty + 66, tz, 29, 10, 29, 0xe8e0cf, 0, 0, 0, true);
-                addInst('woodTrim', 'cyl', tx, ty + 84, tz, 1.2, 26, 1.2, 0xf5f5f5, 0, 0, 0, false);
-                addInst('bunting', 'pennant', tx + 4.5, ty + 96, tz, 11.0, 7.5, 1.0, 0xf42941, 0, Math.PI / 2, 0, false);
+                const ty = tier2Y(twOff) - 0.5;
+                addInst('stone', 'cyl', tx, ty + 38, tz, 28, 76, 28, 0xf2ece0, 0, 0, 0, true);
+                addInst('stone', 'cyl', tx, ty + 78, tz, 34, 12, 34, 0xe8e0cf, 0, 0, 0, true);
+                addInst('woodTrim', 'cyl', tx, ty + 98, tz, 1.4, 30, 1.4, 0xf5f5f5, 0, 0, 0, false);
+                addInst('bunting', 'pennant', tx + 5.5, ty + 112, tz, 13.0, 9.0, 1.0, 0xf42941, 0, Math.PI / 2, 0, false);
             }
 
-            // 6. Red & White Racing Barriers near Start, Bridges & Finish (scaled up 3.2x4.0x14m)
+            // 6. Red & White Racing Barriers near Start, Bridges & Finish (clear of bridge ramps)
             const barrierZones = [[-60, 160], [1040, 1260], [2440, 2660], [4040, 4280]];
             for (const [z0, z1] of barrierZones) {
                 for (let z = z0; z <= z1; z += 22) {
@@ -1958,7 +2721,7 @@
                 }
             }
 
-            // 7. Considerably Bigger Riverside Sponsor & Regatta Hoardings (10.2m tall, 46m wide -> top at y = 17.4m!) + 21m Bunting Poles
+            // 7. Fixed Riverside Sponsor & Regatta Hoardings (ALL support posts & bunting poles behind backing board -> zero banner clipping!)
             const bannerLen = 46.0;
             const bannerH = 10.2;
             if (!this.sidingSharedGeos) {
@@ -1975,32 +2738,35 @@
                     const off = 63.8;
                     const bx = pt.x + side * off * pt.right.x;
                     const bz = pt.z + side * off * pt.right.z;
-                    const cosH = Math.cos(pt.heading), sinH = Math.sin(pt.heading);
 
-                    // Instanced wooden backing board & heavy posts (low draw calls!)
-                    addInst('woodTrim', 'sidingBackBox', bx, 7.2 + bannerH / 2, bz, 1.6, bannerH, bannerLen, 0x7c5434, 0, pt.heading, 0, true);
-                    for (const pzOff of [-bannerLen * 0.44, 0, bannerLen * 0.44]) {
-                        addInst('woodTrim', 'box', bx + pzOff * sinH, 7.2 + bannerH * 0.48, bz + pzOff * cosH, 2.1, bannerH + 1.4, 1.8, 0x5d3d24, 0, pt.heading, 0, false);
+                    // Backing board at 63.8m (x-thickness 1.4 -> 63.1..64.5m); support posts behind at 65.05m!
+                    addInst('woodTrim', 'sidingBackBox', bx, 7.2 + bannerH / 2, bz, 1.4, bannerH, bannerLen, 0x7c5434, 0, pt.heading, 0, true);
+                    const postOff = off + 1.25;
+                    for (const pzOff of [-bannerLen * 0.45, 0, bannerLen * 0.45]) {
+                        const pxS = pt.x + side * postOff * pt.right.x + pzOff * pt.tangent.x;
+                        const pzS = pt.z + side * postOff * pt.right.z + pzOff * pt.tangent.z;
+                        addInst('woodTrim', 'box', pxS, 7.2 + bannerH * 0.48, pzS, 1.2, bannerH + 1.4, 1.4, 0x5d3d24, 0, pt.heading, 0, false);
                     }
 
-                    // Front crisp textured Picket Piece / Regatta hoarding face
+                    // Crisp textured banner strictly in front at 62.95m (unobstructed!)
+                    const faceOff = off - 0.85;
                     const matIdx = Math.abs(Math.floor((z + 120) / 56) + (side > 0 ? 3 : 0)) % this.sidingBannerMats.length;
                     const face = new THREE.Mesh(this.sidingSharedGeos.bannerGeo, this.sidingBannerMats[matIdx]);
-                    const faceXOff = (side === -1) ? 0.90 : -0.90;
-                    face.position.set(bx + faceXOff * cosH, 7.2 + bannerH / 2, bz - faceXOff * sinH);
+                    face.position.set(pt.x + side * faceOff * pt.right.x, 7.2 + bannerH / 2, pt.z + side * faceOff * pt.right.z);
                     face.rotation.y = pt.heading + ((side === -1) ? (Math.PI / 2) : (-Math.PI / 2));
                     this.sidingsGroup.add(face);
 
-                    // 21m Wooden bunting pole + oversized fluttering pennants draping overhead (up to y = 28.2m!)
+                    // 21m Wooden bunting pole cleanly behind banners at 64.95m + overhead pennants
                     const poleZ = z - 28;
+                    const poleOff = off + 1.15;
                     const pPt = profile.getPoint(poleZ);
-                    const px = pPt.x + side * off * pPt.right.x;
-                    const pz = pPt.z + side * off * pPt.right.z;
+                    const px = pPt.x + side * poleOff * pPt.right.x;
+                    const pz = pPt.z + side * poleOff * pPt.right.z;
                     addInst('woodTrim', 'cyl', px, 7.2 + 10.5, pz, 0.95, 21.0, 0.95, 0x7c5434, 0, 0, 0, false);
 
                     const nextPt = profile.getPoint(poleZ + 56);
-                    const nx = nextPt.x + side * off * nextPt.right.x;
-                    const nz = nextPt.z + side * off * nextPt.right.z;
+                    const nx = nextPt.x + side * poleOff * nextPt.right.x;
+                    const nz = nextPt.z + side * poleOff * nextPt.right.z;
                     for (let f = 1; f <= 7; f++) {
                         const u = f / 8;
                         const fx = THREE.MathUtils.lerp(px, nx, u);
@@ -2013,64 +2779,338 @@
                 }
             }
 
-            // 8. Animated Terraced Cliff Waterfalls pouring down Cliff 1 into foaming splash pools
-            for (const [wz, wSide] of waterfallSites) {
-                if (isNearBridge(wz)) continue;
-                const wPt = profile.getPoint(wz);
-                const cWave = (wSide === -1)
-                    ? (Math.sin(wz * 0.0045 + trackSeed) * 10.0 + Math.cos(wz * 0.011) * 4.5)
-                    : (Math.sin(wz * 0.0042 + trackSeed + 2.1) * 10.0 + Math.cos(wz * 0.010 + 1.1) * 4.5);
-                const offMid = 211.0 + cWave;
-                const wxMid = wPt.x + wSide * offMid * wPt.right.x;
-                const wzMid = wPt.z + wSide * offMid * wPt.right.z;
+            // 8. Roadside Zebra Crossings, Traffic Lights, Belisha Beacons, Traffic Cones, K6 Phone Boxes & Moving Vehicles
+            const crossingSpecs = [
+                [590, -1], [1085, -1], [1215, 1], [1580, 1], [1920, -1],
+                [2485, -1], [2615, 1], [3050, 1], [3650, -1]
+            ];
+            crossingSpecs.forEach(([cz, side], cIdx) => {
+                const cPt = profile.getPoint(cz);
+                const kerbSideRot = (side === -1) ? cPt.heading : (cPt.heading + Math.PI);
 
-                // Flanking dark sandstone cove crags & lush base shrubs around cascade
-                for (const tSign of [-1, 1]) {
-                    const rockOff = 216.0 + cWave;
-                    const rxC = wPt.x + wSide * rockOff * wPt.right.x + tSign * 25.0 * wPt.tangent.x;
-                    const rzC = wPt.z + wSide * rockOff * wPt.right.z + tSign * 25.0 * wPt.tangent.z;
-                    addInst('cliffStrata', 'box', rxC, 24.0, rzC, 18.0, 34.0, 18.0, 0xb8764c, 0, wPt.heading, 0, false);
-
-                    const shrubOff = 196.0 + cWave;
-                    const sxC = wPt.x + wSide * shrubOff * wPt.right.x + tSign * 26.0 * wPt.tangent.x;
-                    const szC = wPt.z + wSide * shrubOff * wPt.right.z + tSign * 26.0 * wPt.tangent.z;
-                    addInst('foliageLush', 'bushCluster', sxC, 9.5, szC, 8.5, 6.5, 8.5, 0x459436, 0, 0, 0, false);
+                // Painted white zebra crossing bars across 108..140m
+                for (let s = -3; s <= 3; s++) {
+                    const sx = cPt.x + side * 124.0 * cPt.right.x + s * 4.2 * cPt.tangent.x;
+                    const sz = cPt.z + side * 124.0 * cPt.right.z + s * 4.2 * cPt.tangent.z;
+                    addInst('woodTrim', 'box', sx, 7.31, sz, 30.0, 0.12, 2.0, 0xf6f8fa, 0, cPt.heading, 0, false);
                 }
 
-                // Angled waterfall cascade ribbon pouring down Cliff 1 face proud of strata slope
-                const wfGeo = new THREE.PlaneGeometry(44, 36, 8, 10);
-                const wfPos = wfGeo.attributes.position;
-                for (let k = 0; k < wfPos.count; k++) {
-                    const py = wfPos.getY(k);
-                    const tTop = THREE.MathUtils.clamp((py + 18.0) / 36.0, 0, 1);
-                    const curveZ = (211.0 - (205.0 + 21.0 * tTop)) + 4.5 + Math.sin(tTop * Math.PI) * 3.5;
-                    wfPos.setZ(k, curveZ);
+                // Pair of striped Belisha Beacons + Cantilever Traffic Light Signal
+                for (const bOff of [104.2, 143.8]) {
+                    addInst(
+                        'vertexColorPbr', 'belishaBeacon',
+                        cPt.x + side * bOff * cPt.right.x + 12 * cPt.tangent.x,
+                        7.25,
+                        cPt.z + side * bOff * cPt.right.z + 12 * cPt.tangent.z,
+                        1.0, 1.0, 1.0, 0xffffff, 0, 0, 0, false
+                    );
                 }
-                wfGeo.computeVertexNormals();
-                this.surfaceGeos.push(wfGeo);
+                const tlOff = 144.4;
+                const tlZ = cz - 14.0;
+                const tlPt = profile.getPoint(tlZ);
+                const tlX = tlPt.x + side * tlOff * tlPt.right.x;
+                const tlW = tlPt.z + side * tlOff * tlPt.right.z;
+                addInst('vertexColorPbr', 'trafficLight', tlX, 7.25, tlW, 1.0, 1.0, 1.0, 0xffffff, 0, kerbSideRot, 0, false);
+                // Signal arm extends 6.4m into road toward center
+                const headOff = 144.4 - 6.4;
+                this.trafficLights.push({
+                    z: cz,
+                    side,
+                    phase: cIdx * 3.1,
+                    isGreen: true,
+                    hx: tlPt.x + side * headOff * tlPt.right.x,
+                    hz: tlPt.z + side * headOff * tlPt.right.z,
+                    heading: tlPt.heading
+                });
+            });
 
-                const wfMesh = new THREE.Mesh(wfGeo, this.waterfallMat);
-                wfMesh.position.set(wxMid, 27.0, wzMid);
-                wfMesh.rotation.order = 'YXZ';
-                wfMesh.rotation.y = wPt.heading + ((wSide === -1) ? (Math.PI / 2) : (-Math.PI / 2));
-                wfMesh.rotation.x = 0;
-                this.waterfallsGroup.add(wfMesh);
-
-                // Splash pool disc at base of waterfall
-                const poolGeo = new THREE.CircleGeometry(28, 16);
-                poolGeo.rotateX(-Math.PI / 2);
-                this.surfaceGeos.push(poolGeo);
-                const poolOff = 194.0 + cWave;
-                const poolMesh = new THREE.Mesh(poolGeo, this.waterfallMat);
-                poolMesh.position.set(
-                    wPt.x + wSide * poolOff * wPt.right.x,
-                    9.95,
-                    wPt.z + wSide * poolOff * wPt.right.z
-                );
-                this.waterfallsGroup.add(poolMesh);
+            // Build animated Red / Amber / Green Traffic Light Lens Spheres in trafficGroup
+            if (this.trafficLights.length > 0) {
+                if (!this.bulbAssets) {
+                    this.bulbAssets = {
+                        geo: new THREE.SphereGeometry(0.68, 8, 6),
+                        mat: new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })
+                    };
+                }
+                const makeBulbInst = (yOff) => {
+                    const im = new THREE.InstancedMesh(this.bulbAssets.geo, this.bulbAssets.mat, this.trafficLights.length);
+                    im.frustumCulled = false;
+                    for (let i = 0; i < this.trafficLights.length; i++) {
+                        const tl = this.trafficLights[i];
+                        dummy.position.set(tl.hx, yOff, tl.hz);
+                        dummy.rotation.set(0, tl.heading, 0);
+                        dummy.scale.set(1, 1, 2.9);
+                        dummy.updateMatrix();
+                        im.setMatrixAt(i, dummy.matrix);
+                    }
+                    im.instanceMatrix.needsUpdate = true;
+                    this.trafficGroup.add(im);
+                    return im;
+                };
+                this.trafficLightBulbMeshes = {
+                    redMesh: makeBulbInst(7.25 + 16.9),
+                    amberMesh: makeBulbInst(7.25 + 15.2),
+                    greenMesh: makeBulbInst(7.25 + 13.5)
+                };
             }
 
-            // 9. Three Cotswold Stone Arch Bridges Spanning the River + Heritage Bridge Lamps
+            // Roadwork Cones & British K6 Telephone / Royal Mail Post Boxes at Key Corners
+            for (const [cz, side] of [[820, 1], [1410, -1], [2240, -1], [2760, 1], [3380, -1]]) {
+                const pt = profile.getPoint(cz);
+                for (let k = 0; k < 5; k++) {
+                    const cxC = pt.x + side * 108.5 * pt.right.x + (k * 6.5 - 12) * pt.tangent.x;
+                    const czC = pt.z + side * 108.5 * pt.right.z + (k * 6.5 - 12) * pt.tangent.z;
+                    addInst('vertexColorPbr', 'trafficCone', cxC, 7.26, czC, 1.1, 1.1, 1.1, 0xffffff, 0, 0, 0, false);
+                }
+                const boxPt = profile.getPoint(cz + 26);
+                const kbX = boxPt.x + side * 149.0 * boxPt.right.x;
+                const kbZ = boxPt.z + side * 149.0 * boxPt.right.z;
+                addInst('vertexColorPbr', 'phoneBox', kbX, 7.25, kbZ, 1.0, 1.0, 1.0, 0xffffff, 0, boxPt.heading, 0, true);
+                addInst('vertexColorPbr', 'postBox', kbX + boxPt.tangent.x * 11, 7.25, kbZ + boxPt.tangent.z * 11, 1.0, 1.0, 1.0, 0xffffff, 0, boxPt.heading, 0, false);
+            }
+
+            // Moving British Cars & Delivery Vans (44 vehicles obeying UK keep-left lanes & traffic signals!)
+            const vTypes = ['miniCooper', 'bubbleCar', 'estateCar', 'deliveryVan'];
+            const carBuckets = [[], [], [], []];
+            for (const side of [-1, 1]) {
+                for (const dir of [-1, 1]) {
+                    // UK left-hand lane assignment:
+                    // Side -1 (-right): +dir travels outer (133m), -dir travels inner (115m)
+                    // Side +1 (+right): +dir travels inner (115m), -dir travels outer (133m)
+                    const laneOff = ((side === -1 && dir > 0) || (side === 1 && dir < 0)) ? 133.0 : 115.0;
+                    for (let k = 0; k < 11; k++) {
+                        const typeIdx = (k + (side > 0 ? 1 : 0) + (dir > 0 ? 2 : 0)) % 4;
+                        const zPos = -480 + k * 465 + (dir > 0 ? 0 : 210) + (side > 0 ? 95 : 0);
+                        carBuckets[typeIdx].push({
+                            typeIdx,
+                            side,
+                            dir,
+                            laneOff,
+                            z: zPos,
+                            baseSpeed: 28 + ((k * 7) % 14),
+                            speed: 28 + ((k * 7) % 14),
+                            scale: (typeIdx === 3) ? 1.02 : 1.0
+                        });
+                    }
+                }
+            }
+            this.vehicleInstMeshes = vTypes.map((key, tIdx) => {
+                const list = carBuckets[tIdx];
+                const im = new THREE.InstancedMesh(this.vehicleAssets[key], this.materials.vertexColorPbr, list.length);
+                im.castShadow = true;
+                im.receiveShadow = true;
+                im.frustumCulled = false;
+                list.forEach((car, idx) => {
+                    car.instMesh = im;
+                    car.instIdx = idx;
+                    this.trafficItems.push(car);
+                });
+                this.trafficGroup.add(im);
+                return im;
+            });
+            this.updateTraffic(0.016, 0);
+
+            // 9. SPECIAL ZONE 1: Silver Low-Poly Dormouse Statue Plaza (side = -1, z = 590)
+            {
+                const dZ = 590;
+                const dPt = profile.getPoint(dZ);
+                const pYaw = dPt.heading + Math.PI / 2;
+                const cX = dPt.x - 228.0 * dPt.right.x;
+                const cZ = dPt.z - 228.0 * dPt.right.z;
+                const pY = tier1Y(228.0);
+
+                // Stepped Cotswold stone plaza floor & connector path from front sidewalk (152m -> 228m)
+                addInst('stone', 'lowWallBox', dPt.x - 190 * dPt.right.x, tier1Y(190), dPt.z - 190 * dPt.right.z, 34, 0.7, 78, 0xd8ceb6, 0, pYaw, 0, false);
+                addInst('stone', 'lowWallBox', cX, pY + 0.5, cZ, 118, 1.4, 136, 0xdcd2bc, 0, pYaw, 0, false);
+
+                // Stepped monumental pedestal + gleaming Silver Metallic Low-Poly Dormouse Sculpture!
+                addInst('stone', 'cyl', cX, pY + 2.8, cZ, 52, 4.0, 52, 0xe8dfc8, 0, pYaw, 0, true);
+                addInst('stone', 'cyl', cX, pY + 7.2, cZ, 40, 5.2, 40, 0xf2ead6, 0, pYaw, 0, true);
+                addInst('chromeSculpture', 'dormouseBody', cX, pY + 9.6, cZ, 46, 46, 46, 0xffffff, 0, pYaw, 0, true);
+                addInst('vertexColorPbr', 'dormouseEyes', cX, pY + 9.6, cZ, 46, 46, 46, 0xffffff, 0, pYaw, 0, false);
+
+                // Surrounding garden beds, village noticeboard, picnic benches & red K6 phone/post boxes
+                for (const dzOff of [-52, 52]) {
+                    const bx = cX + dzOff * dPt.tangent.x, bz = cZ + dzOff * dPt.tangent.z;
+                    addInst('foliageLush', 'bushCluster', bx + 28 * dPt.right.x, pY + 0.5, bz + 28 * dPt.right.z, 9.0, 7.5, 9.0, 0x4ca23c, 0, 0, 0, false);
+                    addInst('vertexColorPbr', 'picnicTable', bx - 26 * dPt.right.x, pY + 1.0, bz - 26 * dPt.right.z, 1.4, 1.4, 1.4, 0xffffff, 0, pYaw, 0, true);
+                }
+                addInst('vertexColorPbr', 'noticeBoard', dPt.x - 166 * dPt.right.x + 28 * dPt.tangent.x, tier1Y(166), dPt.z - 166 * dPt.right.z + 28 * dPt.tangent.z, 1.4, 1.4, 1.4, 0xffffff, 0, pYaw, 0, true);
+                addInst('vertexColorPbr', 'phoneBox', dPt.x - 164 * dPt.right.x - 32 * dPt.tangent.x, tier1Y(164), dPt.z - 164 * dPt.right.z - 32 * dPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, pYaw, 0, true);
+                addInst('vertexColorPbr', 'postBox', dPt.x - 164 * dPt.right.x - 18 * dPt.tangent.x, tier1Y(164), dPt.z - 164 * dPt.right.z - 18 * dPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, pYaw, 0, false);
+            }
+
+            // 10. SPECIAL ZONES 2 & 5: British Village Playgrounds ([1580, +1] and [3650, -1])
+            for (const [pgZ, pSide] of [[1580, 1], [3650, -1]]) {
+                const pgPt = profile.getPoint(pgZ);
+                const pYaw = (pSide === -1) ? (pgPt.heading + Math.PI / 2) : (pgPt.heading - Math.PI / 2);
+                const offC = 228.0;
+                const cx = pgPt.x + pSide * offC * pgPt.right.x;
+                const cz = pgPt.z + pSide * offC * pgPt.right.z;
+                const py = tier1Y(offC);
+
+                // Warm sunlit safety-bark / woodchip play court + footpath to road
+                addInst('woodTrim', 'lowWallBox', pgPt.x + pSide * 168 * pgPt.right.x, tier1Y(168), pgPt.z + pSide * 168 * pgPt.right.z, 26, 0.5, 42, 0xd8ceb6, 0, pYaw, 0, false);
+                addInst('woodTrim', 'lowWallBox', cx, py + 0.35, cz, 128, 0.8, 168, 0xdcb474, 0, pYaw, 0, false);
+
+                // Rainbow Picket Fence perimeter
+                for (let fzOff = -78; fzOff <= 78; fzOff += 22) {
+                    const fxI = cx - pSide * 62 * pgPt.right.x + fzOff * pgPt.tangent.x;
+                    const fzI = cz - pSide * 62 * pgPt.right.z + fzOff * pgPt.tangent.z;
+                    if (Math.abs(fzOff) > 12) {
+                        addInst('vertexColorPbr', 'colorFence', fxI, py + 0.5, fzI, 2.0, 1.6, 1.8, 0xffffff, 0, pYaw, 0, false);
+                    }
+                    const fxO = cx + pSide * 62 * pgPt.right.x + fzOff * pgPt.tangent.x;
+                    const fzO = cz + pSide * 62 * pgPt.right.z + fzOff * pgPt.tangent.z;
+                    addInst('vertexColorPbr', 'colorFence', fxO, py + 0.5, fzO, 2.0, 1.6, 1.8, 0xffffff, 0, pYaw, 0, false);
+                }
+
+                // Bright oversized playground structures (unmistakable from river!)
+                addInst('vertexColorPbr', 'swingSet', cx - pSide * 12 * pgPt.right.x - 42 * pgPt.tangent.x, py + 0.6, cz - pSide * 12 * pgPt.right.z - 42 * pgPt.tangent.z, 2.1, 2.1, 2.1, 0xffffff, 0, pYaw, 0, true);
+                addInst('vertexColorPbr', 'slideTower', cx + pSide * 14 * pgPt.right.x, py + 0.6, cz + pSide * 14 * pgPt.right.z, 2.1, 2.1, 2.1, 0xffffff, 0, pYaw, 0, true);
+                addInst('vertexColorPbr', 'roundabout', cx - pSide * 22 * pgPt.right.x + 12 * pgPt.tangent.x, py + 0.6, cz - pSide * 22 * pgPt.right.z + 12 * pgPt.tangent.z, 2.2, 2.2, 2.2, 0xffffff, 0, pYaw, 0, true);
+                addInst('vertexColorPbr', 'monkeyBars', cx + pSide * 14 * pgPt.right.x + 48 * pgPt.tangent.x, py + 0.6, cz + pSide * 14 * pgPt.right.z + 48 * pgPt.tangent.z, 2.0, 2.0, 2.0, 0xffffff, 0, pYaw, 0, true);
+                addInst('vertexColorPbr', 'seesaw', cx - pSide * 26 * pgPt.right.x + 46 * pgPt.tangent.x, py + 0.6, cz - pSide * 26 * pgPt.right.z + 46 * pgPt.tangent.z, 2.0, 2.0, 2.0, 0xffffff, 0, pYaw + 0.4, 0, false);
+                addInst('vertexColorPbr', 'duckRider', cx - pSide * 30 * pgPt.right.x - 16 * pgPt.tangent.x, py + 0.6, cz - pSide * 30 * pgPt.right.z - 16 * pgPt.tangent.z, 2.2, 2.2, 2.2, 0xffffff, 0, pYaw, 0, false);
+                addInst('vertexColorPbr', 'picnicTable', cx - pSide * 44 * pgPt.right.x - 52 * pgPt.tangent.x, py + 0.6, cz - pSide * 44 * pgPt.right.z - 52 * pgPt.tangent.z, 1.5, 1.5, 1.5, 0xffffff, 0, pYaw, 0, false);
+                addInst('vertexColorPbr', 'litterBin', cx - pSide * 48 * pgPt.right.x + 22 * pgPt.tangent.x, py + 0.6, cz - pSide * 48 * pgPt.right.z + 22 * pgPt.tangent.z, 1.5, 1.5, 1.5, 0xffffff, 0, pYaw, 0, false);
+            }
+
+            // 11. SPECIAL ZONE 3: Striped British Village Football Pitch (side = -1, z = 1920)
+            {
+                const fpZ = 1920;
+                const fPt = profile.getPoint(fpZ);
+                const side = -1;
+                const offC = 236.0;
+                const cx = fPt.x + side * offC * fPt.right.x;
+                const cz = fPt.z + side * offC * fPt.right.z;
+                const py = tier1Y(offC) + 0.35;
+
+                // Striped grass pitch slab + razor-sharp white markings quad in sidingsGroup
+                const pitchDeck = new THREE.Mesh(this.zoneAssets.pitchOverlayGeo, this.materials.pitchTurf);
+                pitchDeck.scale.set(1.04, 1.04, 1.04);
+                pitchDeck.position.set(cx, py, cz);
+                pitchDeck.rotation.y = fPt.heading + Math.PI / 2;
+                pitchDeck.receiveShadow = true;
+                this.sidingsGroup.add(pitchDeck);
+
+                const pitchLines = new THREE.Mesh(this.zoneAssets.pitchOverlayGeo, this.zoneAssets.pitchLinesMat);
+                pitchLines.position.set(cx, py + 0.16, cz);
+                pitchLines.rotation.y = fPt.heading + Math.PI / 2;
+                this.sidingsGroup.add(pitchLines);
+
+                // Both White Football Goals at ends of 180m pitch (z = 1920 ± 89m)
+                addInst('vertexColorPbr', 'goalPost', cx + 89 * fPt.tangent.x, py, cz + 89 * fPt.tangent.z, 1.15, 1.15, 1.15, 0xffffff, 0, fPt.heading + Math.PI, 0, true);
+                addInst('vertexColorPbr', 'goalPost', cx - 89 * fPt.tangent.x, py, cz - 89 * fPt.tangent.z, 1.15, 1.15, 1.15, 0xffffff, 0, fPt.heading, 0, true);
+
+                // 4 Tall Stadium Floodlight Pylons + Dugout & Corner Flags
+                for (const [fxS, fzS] of [[-62, -96], [62, -96], [-62, 96], [62, 96]]) {
+                    const fx = cx + fxS * fPt.right.x + fzS * fPt.tangent.x;
+                    const fz = cz + fxS * fPt.right.z + fzS * fPt.tangent.z;
+                    addInst('vertexColorPbr', 'floodlight', fx, py, fz, 1.0, 1.0, 1.0, 0xffffff, 0, fPt.heading + (fxS < 0 ? Math.PI * 0.3 : -Math.PI * 0.3), 0, true);
+                }
+                // Covered Team Dugout + Low White Barrier Fence along near touchline
+                addInst('woodTrim', 'box', cx - 64 * fPt.right.x, py + 4.5, cz - 64 * fPt.right.z, 5.5, 9.0, 36.0, 0x265480, 0, fPt.heading, 0, true);
+                for (let pf = -90; pf <= 90; pf += 30) {
+                    addInst('woodTrim', 'paddockFence', cx + 61 * fPt.right.x + pf * fPt.tangent.x, py, cz + 61 * fPt.right.z + pf * fPt.tangent.z, 26, 4.5, 1.2, 0xf2f4f7, 0, fPt.heading + Math.PI / 2, 0, false);
+                }
+            }
+
+            // 12. SPECIAL ZONE 4: Quack Industrial Park (side = +1, z = 2780..3320, centered 3050)
+            {
+                const ipZ = 3050;
+                const iPt = profile.getPoint(ipZ);
+                const side = 1;
+                const riverFaceYaw = iPt.heading - Math.PI / 2;
+                const offC = 238.0;
+                const cx = iPt.x + side * offC * iPt.right.x;
+                const cz = iPt.z + side * offC * iPt.right.z;
+                const py = tier1Y(offC) - 0.1;
+
+                // Large concrete/tarmac yard & twin asphalt road entries
+                addInst('plainTarmac', 'lowWallBox', cx, py + 0.1, cz, 165, 0.7, 470, 0xffffff, 0, iPt.heading, 0, false);
+                for (const ezOff of [-160, 160]) {
+                    const ePt = profile.getPoint(ipZ + ezOff);
+                    addInst('plainTarmac', 'lowWallBox', ePt.x + 150 * ePt.right.x, 7.30, ePt.z + 150 * ePt.right.z, 28, 0.4, 34, 0xffffff, 0, ePt.heading, 0, false);
+                    addInst('vertexColorPbr', 'trafficCone', ePt.x + 148 * ePt.right.x - 16 * ePt.tangent.x, 7.35, ePt.z + 148 * ePt.right.z - 16 * ePt.tangent.z, 1.2, 1.2, 1.2, 0xffffff, 0, 0, 0, false);
+                    addInst('vertexColorPbr', 'trafficCone', ePt.x + 148 * ePt.right.x + 16 * ePt.tangent.x, 7.35, ePt.z + 148 * ePt.right.z + 16 * ePt.tangent.z, 1.2, 1.2, 1.2, 0xffffff, 0, 0, 0, false);
+                }
+
+                // Chain-link Perimeter Fence along road edge of Industrial Yard
+                for (let fzOff = -225; fzOff <= 225; fzOff += 22) {
+                    if (Math.abs(Math.abs(fzOff) - 160) < 22) continue;
+                    const fx = iPt.x + 158 * iPt.right.x + fzOff * iPt.tangent.x;
+                    const fz = iPt.z + 158 * iPt.right.z + fzOff * iPt.tangent.z;
+                    addInst('vertexColorPbr', 'chainFence', fx, py + 0.4, fz, 1.0, 1.0, 1.0, 0xffffff, 0, riverFaceYaw, 0, false);
+                }
+
+                // 4 Scaled Colorful Industrial Warehouses + 1 Flat-Roof Brick Factory + Signs + Skylights
+                const spawnWarehouse = (locZ, locOff, W, H, D, wallHex, doorHex, signMat, addSolar = false) => {
+                    const wPt = profile.getPoint(ipZ + locZ);
+                    const wy = tier1Y(locOff) + 0.15;
+                    const wx = wPt.x + locOff * wPt.right.x;
+                    const wz = wPt.z + locOff * wPt.right.z;
+                    const yaw = wPt.heading - Math.PI / 2;
+                    const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+
+                    addInst('corrugatedMetal', 'wallBox', wx, wy + H / 2, wz, W, H, D, wallHex, 0, yaw, 0, true);
+                    addInst('roofSlate', 'gableRoof', wx, wy + H - 0.1, wz, D + 1.4, 15, W + 1.6, 0x9aa4b0, 0, yaw + Math.PI / 2, 0, true);
+                    // Front twin roller shutters + upper glass strip
+                    for (const dx of [-W * 0.24, W * 0.24]) {
+                        const sx = wx + dx * cosY + (D / 2 + 0.35) * sinY;
+                        const sz = wz - dx * sinY + (D / 2 + 0.35) * cosY;
+                        addInst('garageDoor', 'garagePane', sx, wy + H * 0.26, sz, W * 0.32, H * 0.50, 0.7, doorHex, 0, yaw, 0, false);
+                    }
+                    const frontX = wx + (D / 2 + 0.5) * sinY;
+                    const frontZ = wz + (D / 2 + 0.5) * cosY;
+                    if (signMat) {
+                        const sMesh = new THREE.Mesh(this.zoneAssets.signPitchGeo, signMat);
+                        sMesh.position.set(frontX, wy + H * 0.80, frontZ);
+                        sMesh.rotation.y = yaw;
+                        this.sidingsGroup.add(sMesh);
+                    }
+                    // Skylights or rooftop Solar Panel Array
+                    if (addSolar) {
+                        addInst('windowSash', 'box', wx, wy + H + 8.5, wz + 6, W * 0.65, 1.2, 16, 0x265480, 0.42, yaw, 0, false);
+                    } else {
+                        for (const sxOff of [-W * 0.22, W * 0.22]) {
+                            addInst('windowSash', 'box', wx + sxOff * cosY, wy + H + 8.0, wz - sxOff * sinY, 16, 1.0, 10, 0xffffff, 0.36, yaw, 0, false);
+                        }
+                    }
+                };
+
+                spawnWarehouse(-165, 256, 78, 48, 56, 0xd84638, 0x2478b8, this.zoneAssets.signDepotMat, false);
+                spawnWarehouse(-52,  262, 86, 52, 60, 0xd8dde4, 0xf2b426, this.zoneAssets.signMfgMat, false);
+                spawnWarehouse(62,   258, 68, 44, 52, 0xf0bd32, 0x76808a, this.zoneAssets.signUnitMat, false);
+                spawnWarehouse(168,  255, 62, 42, 48, 0x2898a8, 0xc2cad2, this.zoneAssets.signUnitMat, true);
+
+                // Iconic Tall Silver Water Tower + Twin-Chimney Industrial Boiler Plant
+                addInst('vertexColorPbr', 'waterTower', iPt.x + 286 * iPt.right.x - 105 * iPt.tangent.x, py, iPt.z + 286 * iPt.right.z - 105 * iPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, iPt.heading, 0, true);
+                addInst('brick', 'wallBox', iPt.x + 292 * iPt.right.x + 12 * iPt.tangent.x, py + 18, iPt.z + 292 * iPt.right.z + 12 * iPt.tangent.z, 42, 36, 46, 0x9aa2aa, 0, riverFaceYaw, 0, true);
+                addInst('stone', 'cyl', iPt.x + 292 * iPt.right.x + 2 * iPt.tangent.x, py + 58, iPt.z + 292 * iPt.right.z + 2 * iPt.tangent.z, 7.5, 48, 7.5, 0xaab2ba, 0, 0, 0, true);
+                addInst('stone', 'cyl', iPt.x + 292 * iPt.right.x + 22 * iPt.tangent.x, py + 56, iPt.z + 292 * iPt.right.z + 22 * iPt.tangent.z, 7.5, 44, 7.5, 0xaab2ba, 0, 0, 0, true);
+
+                // Stacked Multi-Color Shipping Containers (Red, Blue, Green, Orange)
+                const contCols = [0xd6343c, 0x2478b8, 0x3b9a4c, 0xe87c24];
+                for (let c = 0; c < 4; c++) {
+                    const isTop = c === 3;
+                    const czC = cz + (c < 2 ? -108 : 112) * iPt.tangent.z + (isTop ? -108 * 0 + 0 : 0);
+                    const cBase = (c < 2) ? -108 : 114;
+                    const cxS = iPt.x + (192 + (c % 2) * 18) * iPt.right.x + cBase * iPt.tangent.x;
+                    const czS = iPt.z + (192 + (c % 2) * 18) * iPt.right.z + cBase * iPt.tangent.z;
+                    addInst('corrugatedMetal', 'containerBox', cxS, py + (isTop ? 21.0 : 7.0), czS, 34, 14, 14, contCols[c], 0, iPt.heading, 0, true);
+                }
+
+                // Parked Delivery Lorries & Yellow Industrial Forklifts in Yard
+                for (const [vzOff, vOff, vYaw] of [[-128, 198, 0.25], [14, 194, -0.35], [136, 196, 0.15]]) {
+                    addInst('vertexColorPbr', 'vanStatic', iPt.x + vOff * iPt.right.x + vzOff * iPt.tangent.x, py + 0.4, iPt.z + vOff * iPt.right.z + vzOff * iPt.tangent.z, 1.15, 1.15, 1.15, 0xffffff, 0, iPt.heading + vYaw, 0, true);
+                }
+                for (const [fzOff, fOff] of [[-155, 206], [-38, 204], [76, 205]]) {
+                    addInst('vertexColorPbr', 'forklift', iPt.x + fOff * iPt.right.x + fzOff * iPt.tangent.x, py + 0.4, iPt.z + fOff * iPt.right.z + fzOff * iPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, riverFaceYaw + 0.4, 0, true);
+                }
+            }
+
+            // 13. Three Cotswold Stone Arch Bridges Spanning the River + Bridge Road T-Junctions & Traffic Cones
             for (const bz of this.bridgeZPositions) {
                 const bPt = profile.getPoint(bz);
                 const bridge = new THREE.Group();
@@ -2092,6 +3132,27 @@
 
                 this.bridgesGroup.add(bridge);
 
+                // T-junction tarmac pads cleanly joining bridge ramps (104m) to the 2-lane river road (106..142m)
+                for (const side of [-1, 1]) {
+                    addInst(
+                        'plainTarmac', 'box',
+                        bPt.x + side * 112.0 * bPt.right.x, 7.28, bPt.z + side * 112.0 * bPt.right.z,
+                        24.0, 0.32, 34.0, 0xffffff, 0, bPt.heading, 0, false
+                    );
+                    addInst(
+                        'vertexColorPbr', 'trafficCone',
+                        bPt.x + side * 104.5 * bPt.right.x - 14.5 * bPt.tangent.x, 7.30,
+                        bPt.z + side * 104.5 * bPt.right.z - 14.5 * bPt.tangent.z,
+                        1.1, 1.1, 1.1, 0xffffff, 0, 0, 0, false
+                    );
+                    addInst(
+                        'vertexColorPbr', 'trafficCone',
+                        bPt.x + side * 104.5 * bPt.right.x + 14.5 * bPt.tangent.x, 7.30,
+                        bPt.z + side * 104.5 * bPt.right.z + 14.5 * bPt.tangent.z,
+                        1.1, 1.1, 1.1, 0xffffff, 0, 0, 0, false
+                    );
+                }
+
                 const cosH = Math.cos(bPt.heading), sinH = Math.sin(bPt.heading);
                 for (const sx of [-100, -58, 58, 100]) {
                     const py = (Math.abs(sx) > 70) ? 14.2 : 47.6;
@@ -2107,7 +3168,7 @@
                 }
             }
 
-            // Scenic Rear Cotswold Viaduct Arch at z = -460 (closes reverse camera vista; kept in sidingsGroup to keep bridgesGroup count = 3)
+            // Scenic Rear Cotswold Viaduct Arch at z = -460 (kept in sidingsGroup to preserve bridgesGroup count = 3)
             {
                 const rPt = profile.getPoint(-460);
                 const rearBridge = new THREE.Group();
@@ -2122,24 +3183,24 @@
                 this.sidingsGroup.add(rearBridge);
             }
 
-            // 10. Grand Horizon Landmark: British Village Church Spire beyond Finish Bridge (height ~122m)
+            // 14. Grand Horizon Landmark: British Village Church Spire beyond Finish Bridge (scaled up ~165m tall!)
             const churchZ = raceDistance + 540;
             const cPt = profile.getPoint(churchZ);
-            const cx = cPt.x + 150;
-            const cy = 9.0;
+            const cx = cPt.x + 210;
+            const cy = tier1Y(210);
             const cz = cPt.z;
-            addInst('stone', 'wallBox', cx, cy + 20, cz, 44, 40, 68, 0xe2d6b6, 0, 0.25, 0, false);
-            addInst('roofSlate', 'gableRoof', cx, cy + 40, cz, 46, 20, 70, 0xb8c5d6, 0, 0.25, 0, false);
-            addInst('stone', 'wallBox', cx, cy + 44, cz - 26, 28, 88, 28, 0xe8ddc0, 0, 0.25, 0, false);
-            addInst('roofSlate', 'cone', cx, cy + 110, cz - 26, 28, 46, 28, 0xb8c5d6, 0, 0.25, 0, false);
+            addInst('stone', 'wallBox', cx, cy + 28, cz, 58, 56, 86, 0xe2d6b6, 0, 0.25, 0, false);
+            addInst('roofSlate', 'gableRoof', cx, cy + 56, cz, 60, 26, 88, 0xb8c5d6, 0, 0.25, 0, false);
+            addInst('stone', 'wallBox', cx, cy + 60, cz - 34, 36, 120, 36, 0xe8ddc0, 0, 0.25, 0, false);
+            addInst('roofSlate', 'cone', cx, cy + 148, cz - 34, 36, 60, 36, 0xb8c5d6, 0, 0.25, 0, false);
 
-            // 11. Expanded Multi-Layer Low-Poly Clouds across Sunny Sky (single merged mesh per cloud)
+            // 15. Multi-Layer Low-Poly Clouds across Sunny Sky
             for (let c = 0; c < 64; c++) {
                 const cz = -700 + rng() * (raceDistance + 2700);
                 const cBasePt = profile.getPoint(Math.max(0, Math.min(raceDistance, cz)));
-                const cxCloud = cBasePt.x + (rng() - 0.5) * 2300;
-                const cyCloud = (c % 3 === 0) ? (155 + rng() * 65) : (235 + rng() * 145);
-                const cloudScale = 34 + rng() * 44;
+                const cxCloud = cBasePt.x + (rng() - 0.5) * 2400;
+                const cyCloud = (c % 3 === 0) ? (185 + rng() * 65) : (265 + rng() * 145);
+                const cloudScale = 38 + rng() * 48;
 
                 const cg = new THREE.Mesh(this.cloudVariants[c % 3], this.materials.cloud);
                 cg.position.set(cxCloud, cyCloud, cz);
@@ -2149,7 +3210,7 @@
                 this.cloudItems.push({ group: cg, speed: 2.2 + rng() * 2.8, baseX: cxCloud });
             }
 
-            // 12. Start & Finish Regatta Gates
+            // 16. Start & Finish Regatta Gates
             this.buildRegattaGates(profile, raceDistance);
 
             // 13. Materialize Chunked InstancedMeshes (reuse shared geometries + per-chunk instMesh.boundingSphere for r180)
@@ -2506,9 +3567,11 @@
             if (this.waterMat) {
                 this.waterMat.uniforms.uTime.value = time;
             }
-            if (this.waterfallMat) {
-                this.waterfallMat.uniforms.uTime.value = time;
+            if (this.riverbedMat) {
+                this.riverbedMat.uniforms.uTime.value = time;
             }
+            this.updateTraffic(Math.min(deltaReal || 0.016, 0.05), time);
+
             // Gentle drifting low-poly clouds
             for (let i = 0; i < this.cloudItems.length; i++) {
                 const c = this.cloudItems[i];
@@ -2519,6 +3582,92 @@
             }
             if (this.waterFX) {
                 this.waterFX.update(deltaSim);
+            }
+        }
+
+        updateTraffic(dt, time) {
+            if (!this.activeProfile || this.trafficItems.length === 0) return;
+
+            // Update Red/Amber/Green traffic light lens colors on 12s staggered cycle
+            if (this.trafficLightBulbMeshes && this.trafficLights.length > 0) {
+                if (!this._tlColors) {
+                    this._tlColors = {
+                        cOnR: new THREE.Color(0xff2828), cOffR: new THREE.Color(0x280808),
+                        cOnA: new THREE.Color(0xffae14), cOffA: new THREE.Color(0x2a1c04),
+                        cOnG: new THREE.Color(0x28f064), cOffG: new THREE.Color(0x06240e)
+                    };
+                }
+                const { cOnR, cOffR, cOnA, cOffA, cOnG, cOffG } = this._tlColors;
+                const { redMesh, amberMesh, greenMesh } = this.trafficLightBulbMeshes;
+
+                for (let i = 0; i < this.trafficLights.length; i++) {
+                    const tl = this.trafficLights[i];
+                    const cyc = (time + tl.phase) % 12.0;
+                    const redOn = cyc < 6.0;
+                    const amberOn = (cyc >= 5.0 && cyc < 6.0) || (cyc >= 10.8);
+                    const greenOn = (cyc >= 6.0 && cyc < 10.8);
+                    tl.isGreen = greenOn;
+                    redMesh.setColorAt(i, redOn ? cOnR : cOffR);
+                    amberMesh.setColorAt(i, amberOn ? cOnA : cOffA);
+                    greenMesh.setColorAt(i, greenOn ? cOnG : cOffG);
+                }
+                if (redMesh.instanceColor) redMesh.instanceColor.needsUpdate = true;
+                if (amberMesh.instanceColor) amberMesh.instanceColor.needsUpdate = true;
+                if (greenMesh.instanceColor) greenMesh.instanceColor.needsUpdate = true;
+            }
+
+            const minZ = -580;
+            const maxZ = (this.activeRaceDistance || 4200) + 420;
+            const spanZ = maxZ - minZ;
+            const dummy = this._trafficDummy || (this._trafficDummy = new THREE.Object3D());
+
+            for (let i = 0; i < this.trafficItems.length; i++) {
+                const car = this.trafficItems[i];
+                let desiredSpeed = car.baseSpeed;
+
+                // Check traffic light upstream of stop line along travel direction
+                for (let j = 0; j < this.trafficLights.length; j++) {
+                    const tl = this.trafficLights[j];
+                    if (tl.side !== car.side || tl.isGreen) continue;
+                    const stopZ = tl.z - car.dir * 18.0;
+                    const ahead = (stopZ - car.z) * car.dir;
+                    if (ahead > 2.0 && ahead < 62.0) {
+                        desiredSpeed = Math.min(desiredSpeed, Math.max(0, (ahead - 6.0) * 0.45));
+                    }
+                }
+
+                // Follow-distance check against nearest vehicle in same lane
+                for (let j = 0; j < this.trafficItems.length; j++) {
+                    if (i === j) continue;
+                    const other = this.trafficItems[j];
+                    if (other.side !== car.side || other.dir !== car.dir) continue;
+                    let dz = (other.z - car.z) * car.dir;
+                    if (dz < 0) dz += spanZ;
+                    if (dz > 0 && dz < 42.0) {
+                        desiredSpeed = Math.min(desiredSpeed, Math.max(0, (dz - 26.0) * 1.4));
+                    }
+                }
+
+                const accel = (desiredSpeed < car.speed) ? 6.5 : 3.2;
+                car.speed += (desiredSpeed - car.speed) * Math.min(1.0, accel * dt);
+                car.z += car.dir * car.speed * dt;
+                if (car.z > maxZ) car.z -= spanZ;
+                if (car.z < minZ) car.z += spanZ;
+
+                const pt = this.activeProfile.getPoint(car.z);
+                const wx = pt.x + car.side * car.laneOff * pt.right.x;
+                const wz = pt.z + car.side * car.laneOff * pt.right.z;
+                dummy.position.set(wx, 7.28, wz);
+                dummy.rotation.set(0, pt.heading + (car.dir < 0 ? Math.PI : 0), 0);
+                dummy.scale.set(car.scale, car.scale, car.scale);
+                dummy.updateMatrix();
+                car.instMesh.setMatrixAt(car.instIdx, dummy.matrix);
+            }
+
+            if (this.vehicleInstMeshes) {
+                for (let k = 0; k < this.vehicleInstMeshes.length; k++) {
+                    this.vehicleInstMeshes[k].instanceMatrix.needsUpdate = true;
+                }
             }
         }
     }
@@ -2536,8 +3685,8 @@
             wakeCvs.height = 64;
             const wCtx = wakeCvs.getContext('2d');
             const wg = wCtx.createRadialGradient(32, 32, 4, 32, 32, 32);
-            wg.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
-            wg.addColorStop(0.5, 'rgba(215, 248, 255, 0.45)');
+            wg.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+            wg.addColorStop(0.5, 'rgba(225, 250, 255, 0.55)');
             wg.addColorStop(1, 'rgba(255, 255, 255, 0)');
             wCtx.fillStyle = wg;
             wCtx.fillRect(0, 0, 64, 64);
@@ -2548,7 +3697,7 @@
             ringCvs.width = 64;
             ringCvs.height = 64;
             const rCtx = ringCvs.getContext('2d');
-            rCtx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+            rCtx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
             rCtx.lineWidth = 4;
             rCtx.beginPath();
             rCtx.arc(32, 32, 24, 0, Math.PI * 2);
@@ -2559,7 +3708,7 @@
             this.WAKE_COUNT = 220;
             this.wakes = [];
             this.wakeIdx = 0;
-            const wakeGeo = new THREE.PlaneGeometry(3.0, 4.2);
+            const wakeGeo = new THREE.PlaneGeometry(3.2, 4.4);
             for (let i = 0; i < this.WAKE_COUNT; i++) {
                 const mat = new THREE.MeshBasicMaterial({
                     map: wakeTex,
@@ -2569,6 +3718,7 @@
                 });
                 const mesh = new THREE.Mesh(wakeGeo, mat);
                 mesh.rotation.x = -Math.PI / 2;
+                mesh.renderOrder = 4;
                 mesh.visible = false;
                 this.group.add(mesh);
                 this.wakes.push({ mesh, active: false, age: 0, maxAge: 0.7, baseScale: 1 });
@@ -2587,6 +3737,7 @@
                 });
                 const mesh = new THREE.Mesh(ringGeo, mat);
                 mesh.rotation.x = -Math.PI / 2;
+                mesh.renderOrder = 4;
                 mesh.visible = false;
                 this.group.add(mesh);
                 this.rings.push({ mesh, active: false, age: 0, maxAge: 1.0, baseScale: 1 });
@@ -2596,9 +3747,10 @@
             this.drops = [];
             this.dropIdx = 0;
             const dropGeo = new THREE.SphereGeometry(0.32, 5, 4);
-            const dropMat = new THREE.MeshBasicMaterial({ color: 0xe6fbff, transparent: true, opacity: 0.9 });
+            const dropMat = new THREE.MeshBasicMaterial({ color: 0xe6fbff, transparent: true, opacity: 0.92 });
             for (let i = 0; i < this.DROP_COUNT; i++) {
                 const mesh = new THREE.Mesh(dropGeo, dropMat);
+                mesh.renderOrder = 5;
                 mesh.visible = false;
                 this.group.add(mesh);
                 this.drops.push({ mesh, active: false, vx: 0, vy: 0, vz: 0, age: 0, maxAge: 0.7 });
@@ -2612,10 +3764,10 @@
             w.age = 0;
             w.maxAge = 0.75;
             w.baseScale = scale;
-            w.mesh.position.set(x, 0.18, z);
+            w.mesh.position.set(x, 0.22, z);
             w.mesh.rotation.set(-Math.PI / 2, 0, heading);
             w.mesh.scale.set(scale, scale, 1);
-            w.mesh.material.opacity = 0.55;
+            w.mesh.material.opacity = 0.68;
             w.mesh.visible = true;
         }
 
@@ -2626,9 +3778,9 @@
             r.age = 0;
             r.maxAge = 0.95;
             r.baseScale = scale;
-            r.mesh.position.set(x, 0.16, z);
+            r.mesh.position.set(x, 0.20, z);
             r.mesh.scale.set(scale, scale, 1);
-            r.mesh.material.opacity = 0.40;
+            r.mesh.material.opacity = 0.48;
             r.mesh.visible = true;
         }
 
@@ -2664,7 +3816,7 @@
                     const p = w.age / w.maxAge;
                     const s = w.baseScale + p * 3.6;
                     w.mesh.scale.set(s, s * 1.15, 1);
-                    w.mesh.material.opacity = 0.52 * (1 - p);
+                    w.mesh.material.opacity = 0.64 * (1 - p);
                 }
             }
             for (let i = 0; i < this.RING_COUNT; i++) {
@@ -2678,7 +3830,7 @@
                     const p = r.age / r.maxAge;
                     const s = r.baseScale + p * 6.5;
                     r.mesh.scale.set(s, s, 1);
-                    r.mesh.material.opacity = 0.40 * (1 - p);
+                    r.mesh.material.opacity = 0.45 * (1 - p);
                 }
             }
             for (let i = 0; i < this.DROP_COUNT; i++) {

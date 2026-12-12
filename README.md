@@ -2,7 +2,7 @@
 
 **Version 2.0 – British River Regatta Edition**
 
-Developed for Picket Piece Social Club, **Quacky Races** is a real-time 3D WebGL 2 British village river duck racing simulation powered by Three.js (`r180`, ESM + `AgXToneMapping`). Features include eight stylised 3D racing ducks, custom GLSL faceted river water with shoreline foam & current streaks, Nano Banana PBR diffuse & tangent-space normal maps across five scaled British house archetypes, Cotswold stone arch bridges, stratified sandstone cliff terraces with overhanging grass lips and animated waterfalls, festival bunting, river reeds, lily pad clusters, swooping British pigeons, live telemetry tracking, and dual-screen tote betting.
+Developed for Picket Piece Social Club, **Quacky Races** is a real-time 3D WebGL 2 British village river duck racing simulation powered by Three.js (`r180`, ESM + `AgXToneMapping`). Features include eight stylised 3D racing ducks, translucent Fresnel-reflective river water over an animated caustic pebble riverbed, Nano Banana PBR diffuse & tangent-space normal maps across five large British house archetypes, riverside 2-lane roads with moving British vehicles, traffic lights & zebra crossings, special countryside landmarks (Silver Dormouse Statue Plaza, Playgrounds, Football Pitch & Quack Industrial Park), craggy Cotswold cliff terraces, Cotswold stone arch bridges, festival bunting, river reeds, lily pad clusters, swooping British pigeons, and dual-screen tote betting.
 
 ---
 
@@ -10,13 +10,14 @@ Developed for Picket Piece Social Club, **Quacky Races** is a real-time 3D WebGL
 
 * **8 Racing Duck Models (`models/*-duck.glb`)**: Red, Orange, Yellow, Green, Blue, Purple, Grey, and White Draco-compressed WebP PBR duck racers with glossy goggles and checkered racing gear, floating buoyantly with trailing V-wake foam and ripples.
 * **Modern WebGL 2 Engine (`index.html`, `script.js`, `river-world.js`)**:
-  * **Three.js `r180` + AgX Daylight Grading**: ESM importmap with `SRGBColorSpace` output, `AgXToneMapping`, and expanded valley shadow frustum.
-  * **Faceted Low-Poly River & Waterfall Shaders**: Vertex wave displacement with faceted normals, shallow-to-deep turquoise gradient, downstream current streaks, Fresnel sky reflection, sunlit glints, animated shoreline foam, and four animated terraced cliff waterfalls.
-  * **Sky Dome Shader & PMREM IBL**: Smooth sky gradient with sun disc & Mie halo plus runtime PMREM environment map for glossy reflection on duck goggles and water.
-* **Scaled British Village & Terraced Countryside**:
-  * **5 Architectural House Archetypes (48–56m)**: Grand brick terrace rows, cream-over-brick cross-gable houses with iron railings, detached brick homes with dormers & garages, buttercup dormer cottages, and slate/sage houses textured with 512×512 seamless maps and tangent-space normal maps (`images/textures/`), crisp sash windows, and panelled doors.
-  * **Tactile Towpaths, Big Sidings & Multi-Lobe Trees**: Cobble/gravel promenades, 10.2m trackside sponsor hoardings, 21m bunting poles, 52–92m merged multi-lobe oaks & conifers, checkered mowed lawns, golden stratified cliffs with overhanging grass lips, hilltop watchtowers, and a grand church spire.
-  * **Cotswold Stone Arch Bridges**: 3 normal-mapped arched bridges spanning the river (`z = 1150, 2550, 4420`) with heritage bridge lamps and automatic camera clearance.
+  * **Three.js `r180` + AgX Daylight Grading**: ESM importmap with `SRGBColorSpace` output, `AgXToneMapping`, and `±340m` valley shadow frustum.
+  * **Translucent Reflective Water & Caustic Riverbed Shaders**: Normal-mapped dual-layer animated water (`water-normal.jpg`) with Schlick Fresnel sky/cloud reflection, sun glints, bank foam, and depth-based translucency revealing an animated sunlight-caustic pebble riverbed (`riverbed-pebbles.jpg`) with submerged boulders below.
+  * **Sky Dome Shader & PMREM IBL**: Smooth sky gradient with sun disc & Mie halo plus runtime PMREM environment map for glossy reflection on duck goggles, chrome statues, and water.
+* **Scaled British Village, Roads & Special Zones**:
+  * **5 Architectural House Archetypes (78–92m)**: Grand brick terrace rows, cream-over-brick cross-gable houses with iron railings, detached brick homes with dormers & garages, buttercup dormer cottages, and slate/sage houses textured with 512×512 seamless maps and tangent-space normal maps (`images/textures/`), crisp sash windows, panelled doors, and road-connected driveways.
+  * **Roads, Moving Traffic & Street Furniture**: 2-lane British tarmac roads (`asphalt-road.jpg`) connecting bridge junctions, arching street lights, zebra crossings with Belisha beacons, staggered Red/Amber/Green traffic lights, traffic cones, K6 red telephone & post boxes, and 44 moving low-poly British vehicles.
+  * **Residential Countryside + Special Zones**: Natural English meadow grass & craggy cliff strata, 90–160m multi-lobe oaks & conifers, unobstructed sponsor hoardings, Silver Low-Poly Dormouse Statue Plaza, two colorful Village Playgrounds, a striped Football Pitch with goalposts & floodlights, and the Quack Industrial Park with warehouses, shipping containers, trucks, forklifts & water tower.
+  * **Cotswold Stone Arch Bridges**: 3 normal-mapped arched bridges spanning the river (`z = 1150, 2550, 4420`) with heritage bridge lamps, tarmac junctions, and automatic camera clearance.
   * **8 Unique River Courses (`tracks.js`)**: Smooth C2-continuous meandering river courses from *Picket Piece Paddle* to *Picket Piece Quack Cup*.
 * **River Hazards & Wildlife**:
   * **Lily Pad Clusters**: Notched pads with lotus blossoms floating on the waves; slow ducks (`70%`) with dip animation and water splashes.

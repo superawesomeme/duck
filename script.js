@@ -638,11 +638,11 @@ sunLight.castShadow = true;
 sunLight.shadow.mapSize.width = 2048;
 sunLight.shadow.mapSize.height = 2048;
 sunLight.shadow.camera.near = 20;
-sunLight.shadow.camera.far = 620;
-sunLight.shadow.camera.left = -260;
-sunLight.shadow.camera.right = 260;
-sunLight.shadow.camera.top = 260;
-sunLight.shadow.camera.bottom = -260;
+sunLight.shadow.camera.far = 760;
+sunLight.shadow.camera.left = -340;
+sunLight.shadow.camera.right = 340;
+sunLight.shadow.camera.top = 340;
+sunLight.shadow.camera.bottom = -340;
 sunLight.shadow.bias = -0.0004;
 sunLight.shadow.normalBias = 0.08;
 scene.add(sunLight);
@@ -2381,8 +2381,8 @@ function updateCamera(time, delta, leadRacer) {
     // Riverbank siding clearance guard: ensure side-pan camera clears taller 17.4m sidings & 28m bunting
     const camTrackPt = getActiveTrackPoint(target.z);
     const camLatOffset = Math.abs((target.x - camTrackPt.x) * camTrackPt.right.x + (target.z - camTrackPt.z) * camTrackPt.right.z);
-    if (camLatOffset > 54 && target.y < 24.0) {
-        target.y = 24.0;
+    if (camLatOffset > 54 && target.y < 32.0) {
+        target.y = 32.0;
     }
 
     // Bridge clearance guard: ensure camera cleanly clears stone bridges above or beneath the arch
