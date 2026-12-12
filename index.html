@@ -3,10 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Duck Racing Simulator</title>
+    <title>Zoombie Racing Simulator</title>
     
     <link rel="stylesheet" href="style.css">
-    <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Roboto+Condensed:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Creepster&family=Rajdhani:wght@500;600;700&family=Roboto+Condensed:wght@400;700&display=swap" rel="stylesheet">
 
     <link rel="apple-touch-icon" sizes="180x180" href="images/icons/apple-touch-icon.png">
     <link rel="icon" type="image/png" sizes="32x32" href="images/icons/favicon-32x32.png">
@@ -17,6 +19,11 @@
 </head>
 <body>
 
+    <!-- Font preload warmup so Creepster glyphs are downloaded and ready for countdown -->
+    <div style="font-family: 'Creepster'; position: absolute; left: -9999px; top: -9999px; opacity: 0.01; pointer-events: none;" aria-hidden="true">
+        0 1 2 3 GO
+    </div>
+
     <div id="canvas-container"></div>
     
     <canvas id="fireworks-canvas"></canvas>
@@ -26,7 +33,7 @@
             <div class="live-tag"><div class="red-dot"></div> LIVE</div>
             <div class="event-title">
                 <img src="images/logo/logo-white.svg" class="channel-logo" alt="PPSC TV">
-                <span class="race-name" id="header-race-name">RIVER GRAND PRIX</span>
+                <span class="race-name" id="header-race-name">HAUNTED HIGHWAY GP</span>
             </div>
         </div>
         
@@ -44,55 +51,35 @@
 
     <div id="start-screen">
         <div class="slate-container">
-            <h1>DUCK RACING</h1>
+            <img src="images/zoombie-logo.png" alt="Zoombie Racing" class="start-screen-logo">
             
             <div class="control-group">
                 <select id="race-select"></select>
             </div>
 
             <div class="preview-box">
-                <div id="duck-preview" class="preview-grid">
-                    </div>
+                <div id="racer-preview" class="preview-grid"></div>
             </div>
 
             <div class="button-row">
                 <button id="about-btn" class="secondary-btn">ABOUT</button>
-                <button id="manage-btn" class="secondary-btn">MANAGE</button>
+                <div id="status-pill" class="status-pill status-amber">
+                    <span class="status-dot"></span>
+                    <span id="status-text">LOADING 0%</span>
+                </div>
                 <button id="start-btn">RACE!</button>
             </div>
-        </div>
-    </div>
-
-    <div id="config-modal" class="hidden">
-        <div class="modal-content">
-            <h2>CREATE NEW EVENT</h2>
-            <div class="input-grid">
-                <div class="inp-group"><label>#1 RED</label><input type="text" id="p-name-0" placeholder="Duck Name"></div>
-                <div class="inp-group"><label>#2 ORANGE</label><input type="text" id="p-name-1" placeholder="Duck Name"></div>
-                <div class="inp-group"><label>#3 YELLOW</label><input type="text" id="p-name-2" placeholder="Duck Name"></div>
-                <div class="inp-group"><label>#4 GREEN</label><input type="text" id="p-name-3" placeholder="Duck Name"></div>
-                <div class="inp-group"><label>#5 BLUE</label><input type="text" id="p-name-4" placeholder="Duck Name"></div>
-                <div class="inp-group"><label>#6 PURPLE</label><input type="text" id="p-name-5" placeholder="Duck Name"></div>
-                <div class="inp-group"><label>#7 GREY</label><input type="text" id="p-name-6" placeholder="Duck Name"></div>
-                <div class="inp-group"><label>#8 WHITE</label><input type="text" id="p-name-7" placeholder="Duck Name"></div>
-            </div>
-            <div class="inp-group full-width">
-                <label>EVENT NAME</label>
-                <input type="text" id="new-race-name" placeholder="e.g. Championship Final">
-            </div>
-            <div class="modal-buttons">
-                <button id="cancel-config-btn" class="secondary-btn">CANCEL</button>
-                <button id="save-config-btn">SAVE EVENT</button>
-            </div>
-            <div class="reset-link" id="reset-data-btn">Reset all data to defaults</div>
         </div>
     </div>
 
     <div id="about-modal" class="hidden">
         <div class="modal-content">
             <h2>ABOUT</h2>
-            <div id="about-content-container" class="about-text" style="font-family: 'Roboto Condensed'; font-size: 1.1rem; line-height: 1.6; color: #ccc; margin-bottom: 30px;">
-                </div>
+            <div id="about-content-container" class="about-text"></div>
+            <div class="about-session-bar">
+                <span>SESSION ID: <strong id="about-session-id">---</strong></span>
+                <button id="new-session-btn" class="secondary-btn">NEW SESSION</button>
+            </div>
             <div class="modal-buttons">
                 <button id="close-about-btn">CLOSE</button>
             </div>
@@ -100,17 +87,24 @@
     </div>
 
     <div id="end-screen" class="hidden">
-        <div class="winner-slate">
-            <div class="finish-flag">OFFICIAL RESULTS</div>
-            <div id="winner-text">WINNER: DUCK #1</div>
-            <button id="restart-btn">NEXT RACE</button>
+        <div class="end-screen-layout">
+            <div class="winner-slate">
+                <div class="finish-flag">OFFICIAL RESULTS</div>
+                <div id="winner-text">WINNER: ZOOMBIE #1</div>
+                <div id="winner-payout-text"></div>
+                <button id="restart-btn">NEXT RACE</button>
+            </div>
+            <div id="placements-panel" class="placements-panel">
+                <div class="placements-header">OFFICIAL STANDINGS</div>
+                <div id="placements-list" class="placements-list"></div>
+            </div>
         </div>
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Water.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
     <script src="data.js"></script>
     <script src="script.js"></script>
 </body>
