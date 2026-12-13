@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import { installCdnShim, collectConsole } from './weather-probe.mjs';
 
 const CHROME_PATH = '/usr/bin/google-chrome';
 const DEBUG_PORT = 9228;
@@ -149,6 +150,8 @@ async function runOtherSettingsTest() {
         await projectorPage.connect();
         await projectorPage.send('Runtime.enable');
         await projectorPage.send('Page.enable');
+        await installCdnShim(projectorPage);
+        const projectorConsole = collectConsole(projectorPage, 'projector');
         await projectorPage.send('Page.navigate', { url: `http://localhost:${PORT}/index.html` });
 
         // Admin Tab (admin.html)
@@ -158,6 +161,7 @@ async function runOtherSettingsTest() {
         await adminPage.connect();
         await adminPage.send('Runtime.enable');
         await adminPage.send('Page.enable');
+        const adminConsole = collectConsole(adminPage, 'admin');
         await adminPage.send('Page.navigate', { url: `http://localhost:${PORT}/admin.html` });
 
         // Wait for async Three.js r180 ESM bootstrap & BroadcastChannel on projectorPage
@@ -167,6 +171,9 @@ async function runOtherSettingsTest() {
             if (projReady && admReady) break;
             await delay(250);
         }
+        // Keep the projector foregrounded so its rAF loop (which advances the weather blend) is not throttled
+        await projectorPage.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+        await projectorPage.send('Page.bringToFront');
         await delay(400);
 
         // Auto-dismiss dialogs
@@ -436,32 +443,49 @@ async function runOtherSettingsTest() {
             throw new Error('Scene defaults should be village / sunny');
         }
 
-        await adminPage.evaluate(`
-            (() => {
-                const w = document.getElementById('setting-weather');
-                w.value = 'stormy';
-                w.dispatchEvent(new Event('change', { bubbles: true }));
-            })()
-        `);
-        await delay(1200);
-
-        const stormyCheck = await Promise.all([
-            adminPage.evaluate(`JSON.parse(localStorage.getItem('quacky_other_settings') || '{}')`),
-            projectorPage.evaluate(`
-                (() => ({
-                    presetId: AtmosphereEngine.weatherState.presetId,
-                    themeId: ThemeManager.active && ThemeManager.active.id,
-                    fog: scene.fog && scene.fog.isFogExp2 === true
-                }))()
-            `)
-        ]);
-        console.log('Stormy persisted / projector:', stormyCheck[0].weather, stormyCheck[0].theme, stormyCheck[1]);
-        if (stormyCheck[0].weather !== 'stormy' || stormyCheck[0].theme !== 'village') {
-            throw new Error('Weather/theme not persisted to quacky_other_settings');
+        // Every preset through the real admin control: persisted -> projector live -> blend settles with the preset's
+        // own values. Ends on 'stormy' because the following checks (invalid ids, NEW SESSION) rely on it.
+        const presetTargets = await projectorPage.evaluate(`Object.fromEntries(Object.entries(AtmosphereEngine.presets).map(([k, p]) => [k, { emissive: p.emissiveMultiplier, rain: p.rain, fog: p.fogDensity }]))`);
+        for (const id of ['sunset', 'midnight', 'sunny', 'stormy']) {
+            await adminPage.evaluate(`
+                (() => {
+                    const w = document.getElementById('setting-weather');
+                    w.value = ${JSON.stringify(id)};
+                    w.dispatchEvent(new Event('change', { bubbles: true }));
+                })()
+            `);
+            let blended = false;
+            for (let i = 0; i < 150 && !blended; i++) {
+                blended = await projectorPage.evaluate(`AtmosphereEngine.weatherState.presetId === ${JSON.stringify(id)} && AtmosphereEngine.blend >= 1`);
+                if (!blended) await delay(100);
+            }
+            if (!blended) throw new Error('Projector did not finish blending to ' + id);
+            const [persisted, session, proj] = await Promise.all([
+                adminPage.evaluate(`JSON.parse(localStorage.getItem('quacky_other_settings') || '{}')`),
+                adminPage.evaluate(`JSON.parse(localStorage.getItem('quackySession_v1')).settings`),
+                projectorPage.evaluate(`
+                    (() => ({
+                        presetId: AtmosphereEngine.weatherState.presetId,
+                        themeId: ThemeManager.active && ThemeManager.active.id,
+                        fog: scene.fog && scene.fog.isFogExp2 === true,
+                        fogDensity: scene.fog && scene.fog.density,
+                        emissive: AtmosphereEngine.weatherState.emissiveMultiplier,
+                        rain: AtmosphereEngine.weatherState.rainAmount
+                    }))()
+                `)
+            ]);
+            console.log(`Weather ${id}: persisted=${persisted.weather} session=${session.weather} projector=`, proj);
+            if (persisted.weather !== id || session.weather !== id || persisted.theme !== 'village') {
+                throw new Error(`Weather ${id} not persisted to quacky_other_settings / session settings`);
+            }
+            if (proj.presetId !== id) throw new Error(`Projector did not switch to ${id} weather live`);
+            if (proj.themeId !== 'village') throw new Error('Projector active theme is not village');
+            if (!proj.fog) throw new Error('Projector scene fog is not FogExp2');
+            const want = presetTargets[id];
+            if (Math.abs(proj.emissive - want.emissive) > 0.02 || Math.abs(proj.rain - want.rain) > 0.02 || Math.abs(proj.fogDensity - want.fog) > 1e-5) {
+                throw new Error(`Projector ${id} did not settle to preset values: ${JSON.stringify(proj)} vs ${JSON.stringify(want)}`);
+            }
         }
-        if (stormyCheck[1].presetId !== 'stormy') throw new Error('Projector did not switch to stormy weather live');
-        if (stormyCheck[1].themeId !== 'village') throw new Error('Projector active theme is not village');
-        if (!stormyCheck[1].fog) throw new Error('Projector scene fog is not FogExp2');
 
         // Invalid ids must be rejected, not stored
         await adminPage.evaluate(`
@@ -514,6 +538,10 @@ async function runOtherSettingsTest() {
         await delay(800);
         const backToSunny = await projectorPage.evaluate('AtmosphereEngine.weatherState.presetId');
         if (backToSunny !== 'sunny') throw new Error('Projector did not return to sunny');
+
+        const consoleProblems = [...projectorConsole.errors, ...adminConsole.errors, ...projectorConsole.warnings, ...adminConsole.warnings];
+        if (consoleProblems.length) throw new Error('Console errors/warnings during settings changes:\n' + consoleProblems.join('\n'));
+        console.log('✓ zero console errors/warnings on projector and admin');
 
         console.log('\n===========================================');
         console.log('ALL OTHER SETTINGS TESTS PASSED 100%!');

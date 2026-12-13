@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import { collectConsole, WEATHER_IDS } from './weather-probe.mjs';
 
 const CHROME_PATH = '/usr/bin/google-chrome';
 const DEBUG_PORT = 9225;
@@ -148,12 +149,8 @@ async function runTests() {
         await page.send('Runtime.enable');
         await page.send('Page.enable');
 
-        const consoleErrors = [];
-        page.on('Runtime.consoleAPICalled', (params) => {
-            if (params.type === 'error') {
-                consoleErrors.push(params.args.map(a => a.value || a.description).join(' '));
-            }
-        });
+        const consoleBag = collectConsole(page, 'admin');
+        const consoleErrors = consoleBag.errors;
 
         console.log('Navigating to admin.html...');
         await page.send('Page.navigate', { url: `http://localhost:${PORT}/admin.html` });
@@ -476,9 +473,56 @@ async function runTests() {
             throw new Error('Missing expected sheets in XLSX workbook');
         }
 
-        if (consoleErrors.length > 0) {
-            console.warn('Console errors noted during test:', consoleErrors);
+        // TEST 11: Weather presets on the admin side (select built from WEATHER_PRESETS_META, validated, persisted)
+        console.log('\n--- Checking weather presets (admin side) ---');
+        const weatherAdmin = await page.evaluate(`
+            (async () => {
+                const sel = document.getElementById('setting-weather');
+                const meta = WEATHER_PRESETS_META.map(m => m.id);
+                const out = {
+                    options: Array.from(sel.options).map(o => o.value),
+                    meta,
+                    initial: sel.value,
+                    defaultId: DEFAULT_WEATHER_ID,
+                    valid: ${JSON.stringify(WEATHER_IDS)}.map(id => isValidWeatherId(id)),
+                    invalid: [isValidWeatherId('tornado'), isValidWeatherId(''), isValidWeatherId(undefined), isValidWeatherId(null)],
+                    stored: {}, sessionStored: {}
+                };
+                for (const id of ${JSON.stringify(WEATHER_IDS)}) {
+                    sel.value = id;
+                    sel.dispatchEvent(new Event('change', { bubbles: true }));
+                    out.stored[id] = JSON.parse(localStorage.getItem('quacky_other_settings') || '{}').weather;
+                    out.sessionStored[id] = JSON.parse(localStorage.getItem('quackySession_v1')).settings.weather;
+                }
+                // A corrupted stored value must be defaulted by the loaders, never propagated
+                const raw = JSON.parse(localStorage.getItem('quacky_other_settings'));
+                raw.weather = 'tornado';
+                localStorage.setItem('quacky_other_settings', JSON.stringify(raw));
+                out.loadedInvalid = loadPersistentOtherSettings().weather;
+                out.sessionInvalid = (() => { const ss = JSON.parse(localStorage.getItem('quackySession_v1')); ss.settings.weather = 'tornado'; localStorage.setItem('quackySession_v1', JSON.stringify(ss)); return loadSessionData().settings.weather; })();
+                // Restore the default so later runs start clean
+                sel.value = DEFAULT_WEATHER_ID;
+                sel.dispatchEvent(new Event('change', { bubbles: true }));
+                out.restored = JSON.parse(localStorage.getItem('quacky_other_settings')).weather;
+                return out;
+            })()
+        `);
+        console.log('Weather admin result:', JSON.stringify(weatherAdmin));
+        if (JSON.stringify(weatherAdmin.options) !== JSON.stringify(weatherAdmin.meta)) throw new Error('Weather select does not match WEATHER_PRESETS_META');
+        for (const id of WEATHER_IDS) {
+            if (!weatherAdmin.options.includes(id)) throw new Error('Weather select missing ' + id);
+            if (weatherAdmin.stored[id] !== id) throw new Error('Weather ' + id + ' not persisted to quacky_other_settings: ' + weatherAdmin.stored[id]);
+            if (weatherAdmin.sessionStored[id] !== id) throw new Error('Weather ' + id + ' not stored in session settings: ' + weatherAdmin.sessionStored[id]);
         }
+        if (weatherAdmin.defaultId !== 'sunny') throw new Error('Default weather should be sunny');
+        if (!weatherAdmin.valid.every(Boolean) || weatherAdmin.invalid.some(Boolean)) throw new Error('isValidWeatherId misclassified ids: ' + JSON.stringify([weatherAdmin.valid, weatherAdmin.invalid]));
+        if (weatherAdmin.loadedInvalid !== 'sunny' || weatherAdmin.sessionInvalid !== 'sunny') throw new Error('Invalid stored weather was not defaulted: ' + JSON.stringify([weatherAdmin.loadedInvalid, weatherAdmin.sessionInvalid]));
+        if (weatherAdmin.restored !== 'sunny') throw new Error('Weather did not restore to sunny');
+
+        if (consoleErrors.length > 0 || consoleBag.warnings.length > 0) {
+            throw new Error('Console errors/warnings during admin test:\n' + [...consoleErrors, ...consoleBag.warnings].join('\n'));
+        }
+        console.log('✓ zero console errors/warnings on admin page');
 
         console.log('\n===========================================');
         console.log('ALL ADMIN FUNCTIONALITY TESTS PASSED 100%!');

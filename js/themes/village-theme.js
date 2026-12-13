@@ -920,7 +920,8 @@
         wUv.needsUpdate = true;
 
         // Arch-ring voussoirs + keystone on both faces, merged into the body (no extra draw calls).
-        const flat = bodyGeo.toNonIndexed();
+        // ExtrudeGeometry is already non-indexed (toNonIndexed() would warn); only convert when an index exists.
+        const flat = bodyGeo.index ? bodyGeo.toNonIndexed() : bodyGeo.clone();
         bodyGeo.dispose();
         for (const k of Object.keys(flat.attributes)) {
             if (k !== 'position' && k !== 'normal' && k !== 'uv') flat.deleteAttribute(k);

@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import { installCdnShim, collectConsole, WEATHER_IDS, WEATHER_SNAPSHOT_FN } from './weather-probe.mjs';
 
 const CHROME_PATH = '/usr/bin/google-chrome';
 const DEBUG_PORT = 9233;
@@ -137,13 +138,11 @@ try {
     await page.connect();
     await page.send('Runtime.enable');
     await page.send('Page.enable');
+    await installCdnShim(page);
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.requestAnimationFrame = () => 0;' });
 
-    const errors = [];
-    page.on('Runtime.consoleAPICalled', p => {
-        if (p.type === 'error') errors.push(p.args.map(a => a.value ?? a.description).join(' '));
-    });
-    page.on('Runtime.exceptionThrown', p => errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text));
+    const consoleBag = collectConsole(page, 'projector');
+    const errors = consoleBag.errors;
 
     await page.send('Page.navigate', { url: `http://localhost:${PORT}/` });
 
@@ -299,6 +298,100 @@ try {
     assert(theme.weatherAfter === theme.weatherBase, 'Weather cycling changed GPU memory: ' + theme.weatherBase + ' -> ' + theme.weatherAfter);
     assert(theme.themeAfter === theme.weatherBase, 'Forced theme rebuild leaked GPU memory: ' + theme.weatherBase + ' -> ' + theme.themeAfter);
     assert(theme.sceneryAfter > 0 && theme.chunksCulled, 'Scenery missing or not frustum-culled after theme rebuild');
+
+    // ---- Live weather switching: every preset, every ordered transition, rebuilds under each weather ----
+    const sweep = await page.evaluate(`(async () => {
+        const IDS = ${JSON.stringify(WEATHER_IDS)};
+        const snap = () => (${WEATHER_SNAPSHOT_FN});
+        let clock = 0;
+        const step = (dt) => { clock += dt; AtmosphereEngine.update(dt, clock, camera); renderer.render(scene, camera); };
+        const settle = () => { for (let i = 0; i < 7; i++) step(0.5); };   // 3.5 s > 2.5 s blend
+        const out = { perPreset: {}, transitions: 0, failures: [] };
+        const fail = (m) => out.failures.push(m);
+
+        // Warm-up: lazily-uploaded rain/mote/cloud geometry must exist before the baseline is taken
+        for (const id of IDS) { AtmosphereEngine.setPreset(id, { immediate: true }); step(0.1); step(0.1); }
+        AtmosphereEngine.setPreset('sunny', { immediate: true }); settle();
+        const base = snap();
+
+        // 1. Per-preset end state (blended in from sunny)
+        for (const id of IDS) {
+            AtmosphereEngine.setPreset(id); settle();
+            const s = snap(), P = AtmosphereEngine.presets[id];
+            out.perPreset[id] = { presetId: s.presetId, fog: s.fogDensity, emissive: s.emissive, rain: s.rain, wind: s.wind };
+            if (s.presetId !== id) fail(id + ': presetId=' + s.presetId);
+            if (!s.fogExp2 || !(s.fogDensity > 0)) fail(id + ': fog not FogExp2/positive');
+            if (Math.abs(s.emissive - P.emissiveMultiplier) > 0.02) fail(id + ': emissive ' + s.emissive + ' != ' + P.emissiveMultiplier);
+            if (Math.abs(s.rain - P.rain) > 0.02) fail(id + ': rain ' + s.rain + ' != ' + P.rain);
+            if (Math.abs(s.wind - P.wind) > 0.02) fail(id + ': wind ' + s.wind + ' != ' + P.wind);
+            if (AtmosphereEngine.rainMesh.visible !== (P.rain > 0.01)) fail(id + ': rainMesh.visible=' + AtmosphereEngine.rainMesh.visible);
+            if (AtmosphereEngine.moteMesh.visible !== (P.motes > 0.01)) fail(id + ': moteMesh.visible=' + AtmosphereEngine.moteMesh.visible);
+            if (s.point || s.spot || s.casters > 1) fail(id + ': lights point=' + s.point + ' spot=' + s.spot + ' casters=' + s.casters);
+            if (s.geometries !== base.geometries || s.textures !== base.textures || s.programs !== base.programs) {
+                fail(id + ': GPU footprint ' + [s.geometries, s.textures, s.programs] + ' vs base ' + [base.geometries, base.textures, base.programs]);
+            }
+        }
+        const e = out.perPreset;
+        if (!(e.sunny.emissive < e.sunset.emissive && e.sunset.emissive < e.stormy.emissive && e.stormy.emissive < e.midnight.emissive)) fail('emissive ordering sunny<sunset<stormy<midnight violated');
+        if (!(e.stormy.fog > e.sunset.fog && e.sunset.fog > e.sunny.fog)) fail('fog ordering sunny<sunset<stormy violated');
+
+        // 2. All 12 ordered transitions: blended, interrupted mid-blend, and immediate
+        for (const a of IDS) for (const b of IDS) {
+            if (a === b) continue;
+            out.transitions++;
+            AtmosphereEngine.setPreset(a, { immediate: true }); step(0.05);
+            AtmosphereEngine.setPreset(b); step(0.4); step(0.4);                   // ~32 % through the blend
+            if (AtmosphereEngine.blend >= 1) fail(a + '->' + b + ': blend finished early');
+            AtmosphereEngine.setPreset(a); step(0.2);                                // interrupt: head back
+            AtmosphereEngine.setPreset(b); settle();                                 // and retarget
+            if (snap().presetId !== b) fail(a + '->' + b + ': ended on ' + snap().presetId);
+            if (Math.abs(snap().emissive - AtmosphereEngine.presets[b].emissiveMultiplier) > 0.02) fail(a + '->' + b + ': emissive did not settle');
+            AtmosphereEngine.setPreset(a, { immediate: true }); step(0.05);          // immediate snap
+            if (snap().presetId !== a || AtmosphereEngine.blend < 1) fail(b + '->' + a + ': immediate snap failed');
+        }
+        // Re-selecting the in-flight target must be a no-op (no blend restart)
+        AtmosphereEngine.setPreset('sunny', { immediate: true }); AtmosphereEngine.setPreset('midnight'); step(0.5);
+        const mid = AtmosphereEngine.blend; AtmosphereEngine.setPreset('midnight'); step(0.0);
+        if (AtmosphereEngine.blend < mid) fail('re-selecting the in-flight preset restarted the blend');
+        // Unknown ids fall back to sunny (never throw / never leave a half state)
+        AtmosphereEngine.setPreset('tornado', { immediate: true });
+        if (snap().presetId !== 'sunny') fail('unknown id did not fall back to sunny: ' + snap().presetId);
+
+        // 3. Race/theme rebuilds under each weather keep the footprint flat. Footprints differ per course, so each
+        //    course is compared against its own sunny rebuild.
+        const rebuild = async (race, id) => {
+            AtmosphereEngine.setPreset(id, { immediate: true });
+            currentRaceIndex = race;
+            updateTrackForCurrentRace(); settle();
+            await ThemeManager.setTheme(ThemeManager.active.id, { force: true });
+            updateTrackForCurrentRace(); settle();
+            return snap();
+        };
+        for (const race of [1, 4, 7]) {
+            await rebuild(race, 'sunny');            // warm this course (shader variants, lazy uploads)
+            const ref = await rebuild(race, 'sunny');
+            for (const id of IDS) {
+                const s = await rebuild(race, id);
+                if (s.presetId !== id) fail('rebuild race ' + race + ' under ' + id + ' changed preset to ' + s.presetId);
+                if (s.geometries !== ref.geometries || s.textures !== ref.textures || s.programs !== ref.programs) {
+                    fail('rebuild race ' + race + ' under ' + id + ': GPU footprint ' + [s.geometries, s.textures, s.programs] + ' vs sunny ' + [ref.geometries, ref.textures, ref.programs]);
+                }
+                if (!RiverWorld.sceneryGroup.children.length || !RiverWorld.sceneryGroup.children.every(m => m.frustumCulled && m.geometry.boundingSphere)) fail('scenery missing/unculled: race ' + race + ' under ' + id);
+            }
+        }
+        // Weather chosen while another course was loaded must pick up the *current* course palette on return to sunny
+        currentRaceIndex = 5; AtmosphereEngine.setPreset('stormy', { immediate: true });
+        updateTrackForCurrentRace(); AtmosphereEngine.setPreset('sunny', { immediate: true }); settle();
+        const trk = activeTrackProfile && resolveRiverTrack(DEFAULT_RACES[5]);
+        if (trk && AtmosphereEngine.cur.fogColor.getHex() !== trk.fogColor) fail('sunny after stormy lost the course palette: 0x' + AtmosphereEngine.cur.fogColor.getHex().toString(16) + ' vs 0x' + trk.fogColor.toString(16));
+        out.final = snap(); out.base = base;
+        currentRaceIndex = 0; updateTrackForCurrentRace();
+        return out;
+    })()`);
+    console.log('Weather sweep:', JSON.stringify({ perPreset: sweep.perPreset, transitions: sweep.transitions, base: sweep.base, final: sweep.final }));
+    assert(sweep.failures.length === 0, 'Live weather switching failures:\n  ' + sweep.failures.join('\n  '));
+    assert(sweep.transitions === 12, 'Expected 12 ordered transitions, ran ' + sweep.transitions);
+    assert(consoleBag.warnings.length === 0, 'Console warnings during weather switching:\n' + consoleBag.warnings.join('\n'));
 
     assert(new Set(result.reports.map(r => r.id)).size === 8, 'River maps are not unique');
     assert(new Set(result.reports.map(r => JSON.stringify(r.samples))).size === 8, 'River routes are not unique');

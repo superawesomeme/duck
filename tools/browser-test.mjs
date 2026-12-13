@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import { installCdnShim, WEATHER_IDS, WEATHER_SNAPSHOT_FN } from './weather-probe.mjs';
 
 const CHROME_PATH = '/usr/bin/google-chrome';
 const DEBUG_PORT = 9222;
@@ -139,6 +140,7 @@ async function runBrowserTests() {
 
         await page.send('Runtime.enable');
         await page.send('Page.enable');
+        await installCdnShim(page);
         await page.send('Network.enable');
 
         const consoleErrors = [];
@@ -594,6 +596,93 @@ async function runBrowserTests() {
             throw new Error(`Race switch failed: ${JSON.stringify(switchCheck)}`);
         }
         console.log(`✓ Race selector & preview verified (${switchCheck.headerName})`);
+
+        console.log('\nTEST PHASE 6: Live Weather Switching (idle + mid-race, real render loop)...');
+        const IDS6 = WEATHER_IDS;
+        const snap6 = () => page.evaluate(WEATHER_SNAPSHOT_FN);
+        // Drive the same path the admin uses: a BroadcastChannel OTHER_SETTINGS_UPDATED message to the projector
+        const sendWeather = (id) => page.evaluate(`
+            (() => {
+                const ch = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+                ch.postMessage({ type: 'OTHER_SETTINGS_UPDATED', settings: Object.assign({}, loadPersistentOtherSettings(), { weather: ${JSON.stringify(id)}, theme: 'village' }) });
+                ch.close();
+            })()
+        `);
+        const settle6 = async (id) => {
+            for (let i = 0; i < 200; i++) {
+                if (await page.evaluate(`AtmosphereEngine.weatherState.presetId === ${JSON.stringify(id)} && AtmosphereEngine.blend >= 1`)) return;
+                await delay(100);
+            }
+            throw new Error('Weather never settled on ' + id);
+        };
+        const frameCount = () => page.evaluate('renderer.info.render.frame');
+
+        // 6a. Idle (READY): warm every preset, then two verified cycles with a flat GPU footprint
+        await page.evaluate('raceState').then(st => { if (st !== 'READY') throw new Error('Phase 6 expects READY, got ' + st); });
+        for (const id of IDS6) { await sendWeather(id); await settle6(id); await delay(200); }
+        await sendWeather('sunny'); await settle6('sunny'); await delay(300);
+        const idleBase = await snap6();
+        const idleSeen = {};
+        for (let round = 0; round < 2; round++) {
+            for (const id of IDS6) {
+                const f0 = await frameCount();
+                await sendWeather(id); await settle6(id); await delay(300);
+                const sn = await snap6();
+                idleSeen[id] = sn.emissive;
+                if (sn.presetId !== id || !sn.fogExp2 || sn.point || sn.spot || sn.casters > 1) throw new Error(`Idle ${id}: bad state ${JSON.stringify(sn)}`);
+                if (sn.geometries !== idleBase.geometries || sn.textures !== idleBase.textures) throw new Error(`Idle ${id}: GPU memory ${sn.geometries}/${sn.textures} != ${idleBase.geometries}/${idleBase.textures}`);
+                if (sn.programs > idleBase.programs + 4) throw new Error(`Idle ${id}: shader programs grew ${idleBase.programs} -> ${sn.programs}`);
+                if ((await frameCount()) <= f0) throw new Error('Render loop stalled during weather switch to ' + id);
+            }
+        }
+        if (!(idleSeen.sunny < idleSeen.sunset && idleSeen.sunset < idleSeen.midnight)) throw new Error('Idle emissive ordering wrong: ' + JSON.stringify(idleSeen));
+        console.log('✓ Idle weather cycling x2: footprint flat', JSON.stringify({ geometries: idleBase.geometries, textures: idleBase.textures, programs: idleBase.programs }));
+
+        // 6b. True RACING: switch weather repeatedly while ducks run, then let the race finish
+        await page.evaluate('document.getElementById("start-btn").click()');
+        await delay(650);
+        const forced = await page.evaluate(`(() => {
+            try {
+                if (countdownTimerId) { clearInterval(countdownTimerId); countdownTimerId = null; }
+                const cd = document.getElementById('countdown-overlay');
+                if (cd) { cd.innerHTML = ''; cd.style.display = 'none'; }
+                setRaceState(RACE_STATE.RACING);
+                gameSpeed = 12.0;
+                return 'ok:' + raceState;
+            } catch (e) { return 'ERR ' + (e && e.stack || e); }
+        })()`);
+        if (!String(forced).startsWith('ok:')) throw new Error('Could not force RACING: ' + forced);
+        const raceBase = await snap6();
+        const z0 = await page.evaluate('Math.max(...ducks.map(d => Math.abs(d.position.z)))');
+        for (const id of ['stormy', 'midnight', 'sunset', 'sunny', 'midnight', 'stormy', 'sunny']) {
+            await sendWeather(id);
+            await delay(700);              // switch mid-blend on purpose: the next message interrupts it
+            const st = await page.evaluate('raceState');
+            if (st !== 'RACING' && st !== 'FINISHED') throw new Error('Race left RACING unexpectedly during weather switch: ' + st);
+        }
+        await settle6('sunny');
+        const raceNow = await snap6();
+        const z1 = await page.evaluate('Math.max(...ducks.map(d => Math.abs(d.position.z)))');
+        if (!(z1 > z0)) throw new Error(`Ducks did not advance while weather changed (${z0} -> ${z1})`);
+        if (raceNow.geometries !== raceBase.geometries || raceNow.textures !== raceBase.textures) {
+            throw new Error(`Mid-race GPU memory changed ${raceBase.geometries}/${raceBase.textures} -> ${raceNow.geometries}/${raceNow.textures}`);
+        }
+        // finish under midnight so the whole finish sequence also runs under a non-default preset
+        await sendWeather('midnight');
+        await page.evaluate('gameSpeed = 80.0');
+        let finished = false;
+        for (let i = 0; i < 300 && !finished; i++) { finished = await page.evaluate(`raceState === 'FINISHED'`); if (!finished) await delay(200); }
+        if (!finished) throw new Error('Race did not finish after mid-race weather switching');
+        await settle6('midnight');
+        console.log(`✓ Mid-race weather switching: ducks advanced ${z0.toFixed(1)} -> ${z1.toFixed(1)}, footprint flat, race finished under midnight`);
+
+        // 6c. Next race after weather changes: weather persists, course rebuilds cleanly, back to sunny restores course palette
+        await page.evaluate(`document.getElementById('restart-btn').click()`);
+        await delay(1500);
+        const afterNext = await snap6();
+        if (afterNext.presetId !== 'midnight') throw new Error('Weather changed across NEXT RACE: ' + afterNext.presetId);
+        await sendWeather('sunny'); await settle6('sunny');
+        console.log('✓ Weather survives race rebuild; returned to sunny');
 
         if (consoleErrors.length > 0 || networkErrors.length > 0) {
             throw new Error(`Errors detected: console=${JSON.stringify(consoleErrors)}, network=${JSON.stringify(networkErrors)}`);
