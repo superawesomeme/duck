@@ -146,6 +146,7 @@
         for (const theme of THEME_REGISTRY) {
             await loadClassicScript(theme.script);
         }
+        await loadClassicScript('js/perf-stats.js');
         await loadClassicScript('script.js');
     </script>
 </body>

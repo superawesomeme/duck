@@ -274,9 +274,57 @@
             return global.ThemeManager.getBridgePositions();
         }
 
+        /**
+         * Hands the live hazard list (script.js activeHazards; the same array is filled afterwards) to the water shader.
+         * Only rocks and reeds raise foam. The nearest 12 to the camera are re-picked a few times per second.
+         */
+        setWaterObstacles(hazards) {
+            this._obstacleSrc = Array.isArray(hazards) ? hazards : null;
+            this._obstacleTimer = 1;
+            if (this.waterMat) this.waterMat.uniforms.uObstacleCount.value = 0;
+        }
+
+        _refreshWaterObstacles(camera) {
+            const u = this.waterMat && this.waterMat.uniforms;
+            if (!u) return;
+            const src = this._obstacleSrc;
+            if (!src || !camera) { u.uObstacleCount.value = 0; return; }
+            if (!this._obsIdx) {
+                this._obsIdx = new Int32Array(12);
+                this._obsDist = new Float32Array(12);
+            }
+            const idx = this._obsIdx, dist = this._obsDist;
+            let n = 0;
+            // Bias the pick ~250 m along the view direction so the 12 slots go to obstacles that are on screen
+            if (!this._obsFwd) this._obsFwd = new THREE.Vector3();
+            camera.getWorldDirection(this._obsFwd);
+            const cx = camera.position.x + this._obsFwd.x * 250, cz = camera.position.z + this._obsFwd.z * 250;
+            for (let i = 0; i < src.length; i++) {
+                const h = src[i];
+                if (h.type !== 'rock' && h.type !== 'reed') continue;
+                const dx = h.worldX - cx, dz = h.worldZ - cz;
+                const d = dx * dx + dz * dz;
+                if (d > 1600 * 1600) continue;
+                if (n === 12 && d >= dist[11]) continue;
+                let p = (n < 12) ? n++ : 11;
+                while (p > 0 && dist[p - 1] > d) { dist[p] = dist[p - 1]; idx[p] = idx[p - 1]; p--; }
+                dist[p] = d; idx[p] = i;
+            }
+            for (let k = 0; k < n; k++) {
+                const h = src[idx[k]];
+                u.uObstacles.value[k].set(h.worldX, h.worldZ, h.radius || 4.5, 0);
+            }
+            u.uObstacleCount.value = n;
+        }
+
         update(deltaReal, deltaSim, time, camera) {
             if (this.waterMat) {
                 this.waterMat.uniforms.uTime.value = time;
+                this._obstacleTimer = (this._obstacleTimer || 0) + (deltaReal || 0);
+                if (this._obstacleTimer > 0.25) {
+                    this._obstacleTimer = 0;
+                    this._refreshWaterObstacles(camera);
+                }
             }
             if (this.riverbedMat) {
                 this.riverbedMat.uniforms.uTime.value = time;
@@ -384,7 +432,10 @@
                     uChop: { value: 1.0 },
                     uReflectivity: { value: 1.0 },
                     uSpecular: { value: 1.0 },
-                    uLightLevel: { value: 1.0 }
+                    uLightLevel: { value: 1.0 },
+                    uRain: { value: 0.0 },
+                    uObstacleCount: { value: 0 },
+                    uObstacles: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 1, 0)) }
                 },
                 vertexShader: `
                     uniform float uTime;
@@ -428,6 +479,9 @@
                     uniform float uReflectivity;
                     uniform float uSpecular;
                     uniform float uLightLevel;
+                    uniform float uRain;
+                    uniform int uObstacleCount;
+                    uniform vec4 uObstacles[12]; // xy = world XZ, z = radius
 
                     varying vec2 vUv;
                     varying vec3 vWorldPos;
@@ -447,6 +501,11 @@
                         vec3 n1 = unpackNormal(uv1);
                         vec3 n2 = unpackNormal(uv2);
                         vec3 nMix = n1 * 0.58 + n2 * 0.42;
+                        if (uRain > 0.02) {
+                            // Rain: a fast, fine third layer (gated, so dry weather pays for no extra texture fetch)
+                            vec3 n3 = unpackNormal(vWorldPos.xz * 0.052 + vec2(uTime * 0.05, -uTime * 0.37));
+                            nMix += n3 * 0.42 * uRain;
+                        }
 
                         float nStr = 0.58 * (0.7 + 0.3 * uChop);
                         vec3 N = normalize(vec3(nMix.x * nStr, 1.0, nMix.y * nStr));
@@ -462,7 +521,9 @@
                         vec3 skyRefl = mix(uFogColor * 1.02, uSkyColor, smoothstep(0.0, 0.32, reflElev));
                         skyRefl = mix(skyRefl, uSkyTopColor, smoothstep(0.28, 0.85, reflElev));
                         float cloudRefl = smoothstep(0.52, 0.88, sin(R.x * 5.2 + R.z * 3.1 + nMix.x * 2.5) * 0.5 + 0.5);
-                        skyRefl = mix(skyRefl, vec3(0.96, 0.98, 1.0) * uLightLevel, cloudRefl * 0.24);
+                        skyRefl = mix(skyRefl, vec3(0.96, 0.98, 1.0) * uLightLevel, cloudRefl * 0.24 * (1.0 - 0.5 * uRain));
+                        // Overcast/storm: flatten the reflected sky towards a cold grey
+                        skyRefl = mix(skyRefl, vec3(dot(skyRefl, vec3(0.333))) * vec3(0.82, 0.88, 0.95), uRain * 0.45);
 
                         float edgeDist = min(vUv.x, 1.0 - vUv.x);
                         float depthT = smoothstep(0.02, 0.28, edgeDist);
@@ -491,12 +552,35 @@
                         float foamNoise = n1.x * 0.012 + n2.y * 0.010;
                         float foamWave = sin(vWorldPos.z * 0.16 - uTime * 2.2) * 0.008 + foamNoise;
                         float foam = 1.0 - smoothstep(0.012, 0.044 + foamWave, edgeDist);
-                        baseCol = mix(baseCol, vec3(0.95, 0.99, 1.0) * mix(0.35, 1.0, uLightLevel), foam * 0.86);
+                        // Second, finer ripple contour drifting off the banks, broken up by the normal noise
+                        float bankMask = smoothstep(0.045, 0.062, edgeDist) * (1.0 - smoothstep(0.115, 0.165, edgeDist));
+                        float bankRing = sin((edgeDist - 0.05) * 150.0 - uTime * 1.5 + n1.y * 3.2 + vWorldPos.z * 0.01);
+                        float bankLines = smoothstep(0.80, 1.0, bankRing) * bankMask * smoothstep(-0.2, 0.5, n2.x);
+
+                        // Foam collar + concentric ripple lines around rocks and reeds (nearest 12, CPU-selected)
+                        float obstFoam = 0.0;
+                        float obstLines = 0.0;
+                        for (int oi = 0; oi < 12; oi++) {
+                            if (oi >= uObstacleCount) break;
+                            vec4 ob = uObstacles[oi];
+                            float od = distance(vWorldPos.xz, ob.xy);
+                            if (od > ob.z * 4.0) continue;
+                            float wob = n1.x * 0.22 + n2.y * 0.16;
+                            float collar = smoothstep(ob.z * 0.78, ob.z * 1.0, od) * (1.0 - smoothstep(ob.z * (1.08 + wob), ob.z * (1.42 + wob), od));
+                            float ringW = sin((od - ob.z) * 0.85 - uTime * 2.3 + wob * 4.0);
+                            float rings = smoothstep(0.78, 1.0, ringW) * smoothstep(ob.z * 1.12, ob.z * 1.45, od) * (1.0 - smoothstep(ob.z * 1.6, ob.z * 4.0, od));
+                            obstFoam = max(obstFoam, collar);
+                            obstLines = max(obstLines, rings);
+                        }
+
+                        vec3 foamCol = vec3(0.95, 0.99, 1.0) * mix(0.35, 1.0, uLightLevel);
+                        baseCol = mix(baseCol, foamCol, foam * 0.86);
+                        baseCol = mix(baseCol, foamCol, clamp(bankLines * 0.38 + obstLines * 0.42 + obstFoam * 0.82, 0.0, 0.9));
 
                         // More transparent water body so riverbed caustics, pebbles, weeds & trout shine clearly below
                         float bodyAlpha = mix(0.24, 0.46, depthT);
                         float specBoost = clamp((broadSpec + sharpSpec) * 0.32 * uSpecular, 0.0, 0.32);
-                        float alpha = clamp(mix(bodyAlpha, 0.84, fresnel * 0.72) + foam * 0.52 + surfaceCell * 0.14 + specBoost, 0.24, 0.93);
+                        float alpha = clamp(mix(bodyAlpha, 0.84, fresnel * 0.72) + foam * 0.52 + (bankLines * 0.18 + obstLines * 0.22 + obstFoam * 0.5) + surfaceCell * 0.14 + specBoost, 0.24, 0.93);
 
                         gl_FragColor = vec4(baseCol, alpha);
                         #include <tonemapping_fragment>

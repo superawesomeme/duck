@@ -512,14 +512,8 @@
 
     function createStreetPropGeometries() {
         // 1. Arching British Street Light (pole at 0, cantilever over +X = 5.5m, total H = 22m)
-        const slParts = [];
-        slParts.push(makeColoredCyl(1.1, 1.5, 2.5, 8, 0x23352f, 0, 1.25, 0));
-        slParts.push(makeColoredCyl(0.45, 0.85, 19.5, 8, 0x2d483e, 0, 11.0, 0));
-        slParts.push(makeColoredBox(5.6, 0.65, 0.65, 0x2d483e, 2.6, 20.6, 0, 0, 0, 0.14));
-        slParts.push(makeColoredBox(2.2, 0.85, 1.5, 0x23352f, 5.2, 21.1, 0));
-        const streetLight = mergeParts(slParts);
-        // Lamp lens split out so it can use the emissive `lampGlow` material (night glow)
-        const streetLightLens = mergeParts([makeColoredBox(1.8, 0.55, 1.2, 0xfff4b8, 5.2, 20.5, 0)]);
+        // Victorian cast-iron lamp standard (lens split out for the emissive `lampGlow` material)
+        const { streetLight, streetLightLens } = createVictorianLampGeometries();
 
         // 2. Cantilever Traffic Light Mast + Dark Signal Head Housing (arm overhangs +X = 7.5m, head centered at X=6.2, Y=15.5)
         const tlParts = [];
@@ -925,7 +919,310 @@
         }
         wUv.needsUpdate = true;
 
-        return { bodyGeo, parapetGeo };
+        // Arch-ring voussoirs + keystone on both faces, merged into the body (no extra draw calls).
+        const flat = bodyGeo.toNonIndexed();
+        bodyGeo.dispose();
+        for (const k of Object.keys(flat.attributes)) {
+            if (k !== 'position' && k !== 'normal' && k !== 'uv') flat.deleteAttribute(k);
+        }
+        flat.clearGroups();
+        const stones = [flat];
+        const N = 21;
+        for (const zFace of [11.8, -11.8]) {
+            for (let i = 0; i <= N; i++) {
+                const th = (i / N) * Math.PI;
+                const px = Math.cos(th) * archHalfW, py = Math.sin(th) * archCrownY;
+                const tx = -Math.sin(th) * archHalfW, ty = Math.cos(th) * archCrownY;
+                const tl = Math.hypot(tx, ty) || 1;
+                const nx = (Math.cos(th) * archCrownY) / Math.hypot(Math.cos(th) * archCrownY, Math.sin(th) * archHalfW);
+                const ny = (Math.sin(th) * archHalfW) / Math.hypot(Math.cos(th) * archCrownY, Math.sin(th) * archHalfW);
+                const key = i === Math.round(N / 2);
+                const blockW = key ? 5.2 : (Math.PI * (archHalfW + archCrownY) / 2 / N) * 0.82;
+                const thick = key ? 5.6 : 3.4;
+                const box = new THREE.BoxGeometry(blockW, thick, key ? 1.5 : 0.9).toNonIndexed();
+                box.rotateZ(Math.atan2(ty / tl, tx / tl));
+                box.translate(px + nx * thick * 0.5, py + ny * thick * 0.5, zFace);
+                stones.push(box);
+            }
+        }
+        const detailedBody = THREE.mergeGeometries(stones, false);
+        stones.forEach(g => g.dispose());
+        detailedBody.computeBoundingSphere();
+
+        return { bodyGeo: detailedBody, parapetGeo };
+    }
+
+    // ======================================================================================
+    // Shared shading patch: world-space colour variation + wind sway / boat bob (vertex shader)
+    //   variation : 0 = off, else amplitude of the luminance/hue patchwork (0.2 ≈ ±10 %)
+    //   sway      : 0 none | 1 tree crown | 2 reeds (tips) | 3 boat bob/roll | 4 willow fronds
+    // `wind` = { uWindTime:{value}, uWind:{value} } shared by every patched material (written once per frame).
+    // Costs: 2 value-noise octaves per fragment (variation) and a handful of sin() per vertex (sway).
+    // ======================================================================================
+    function applyVillageShading(mat, wind, variation, sway) {
+        const varAmt = variation || 0;
+        const swayMode = sway || 0;
+        if (varAmt <= 0 && swayMode === 0) return mat;
+        // Strength is a per-material uniform, so materials with different strengths still share one GPU program
+        const key = `villageShade_${varAmt > 0 ? 1 : 0}_${swayMode}`;
+        mat.customProgramCacheKey = () => key;
+        mat.onBeforeCompile = (shader) => {
+            shader.uniforms.uWindTime = wind.uWindTime;
+            shader.uniforms.uWind = wind.uWind;
+            shader.uniforms.uVarAmt = { value: varAmt };
+
+            let swayCode = '';
+            if (swayMode === 3) {
+                swayCode = `
+                    float vvBob = sin(uWindTime * 1.15 + vvPh) * 0.22 + sin(uWindTime * 1.9 + vvPh * 2.0) * 0.08 * uWind;
+                    float vvRoll = sin(uWindTime * 0.8 + vvPh * 1.3) * (0.018 + 0.03 * uWind);
+                    transformed.y += vvBob + transformed.x * vvRoll;`;
+            } else if (swayMode > 0) {
+                const weight = swayMode === 1 ? 'clamp(0.1 + position.y * 0.7, 0.0, 1.0)'
+                    : swayMode === 2 ? 'clamp(position.y, 0.0, 1.0) * clamp(position.y, 0.0, 1.0)'
+                        : 'clamp(length(position.xz) * 1.7 + (0.7 - position.y) * 0.4, 0.0, 1.0)';
+                const gain = swayMode === 1 ? '1.0' : swayMode === 2 ? '2.0' : '1.6';
+                swayCode = `
+                    #ifdef USE_INSTANCING
+                    float vvSc = max(0.001, length(instanceMatrix[1].xyz));
+                    #else
+                    float vvSc = 1.0;
+                    #endif
+                    float vvW = ${weight};
+                    float vvGust = sin(uWindTime * (0.8 + uWind * 0.9) + vvPh + vvO.x * 0.008 + vvO.z * 0.006) * 0.65
+                                 + sin(uWindTime * (2.3 + uWind * 2.2) + vvPh * 1.7) * 0.35 * uWind;
+                    float vvAmp = (0.010 + 0.040 * uWind) * vvW * ${gain};
+                    // cap the world-space excursion so huge instances (tall trees) never wobble absurdly
+                    vvAmp = min(vvAmp * vvSc, 1.2 + 2.6 * uWind) / vvSc;
+                    transformed.x += vvGust * vvAmp;
+                    transformed.z += vvGust * vvAmp * 0.55 + cos(uWindTime * 1.1 + vvPh) * vvAmp * 0.25;`;
+            }
+
+            shader.vertexShader = shader.vertexShader
+                .replace('#include <common>', `#include <common>
+                    uniform float uWindTime;
+                    uniform float uWind;
+                    varying vec3 vVarWorld;
+                    varying float vVarHash;`)
+                .replace('#include <begin_vertex>', `#include <begin_vertex>
+                    #ifdef USE_INSTANCING
+                    vec4 vvO = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+                    #else
+                    vec4 vvO = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+                    #endif
+                    vVarHash = fract(sin(dot(vvO.xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+                    float vvPh = vVarHash * 6.2831853;
+                    ${swayCode}
+                    #ifdef USE_INSTANCING
+                    vVarWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+                    #else
+                    vVarWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+                    #endif`);
+
+            if (varAmt > 0) {
+                shader.fragmentShader = shader.fragmentShader
+                    .replace('#include <common>', `#include <common>
+                        uniform float uVarAmt;
+                        varying vec3 vVarWorld;
+                        varying float vVarHash;
+                        float vvHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+                        float vvNoise(vec2 p) {
+                            vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+                            return mix(mix(vvHash(i), vvHash(i + vec2(1.0, 0.0)), f.x),
+                                       mix(vvHash(i + vec2(0.0, 1.0)), vvHash(i + vec2(1.0, 1.0)), f.x), f.y);
+                        }`)
+                    .replace('#include <color_fragment>', `#include <color_fragment>
+                        {
+                            vec2 vvP = vVarWorld.xz + vVarWorld.y * 0.35;
+                            float vvN = vvNoise(vvP * 0.011) * 0.65 + vvNoise(vvP * 0.047 + 7.3) * 0.35 - 0.5;
+                            float vvK = (vvN + (vVarHash - 0.5) * 0.35) * uVarAmt;
+                            diffuseColor.rgb *= vec3(1.0 + vvK * 1.10, 1.0 + vvK * 0.85, 1.0 - vvK * 0.65);
+                        }`);
+            }
+        };
+        return mat;
+    }
+
+    // ======================================================================================
+    // New village landmark geometries (all merged; local units = metres, same scale as the scene)
+    // ======================================================================================
+
+    // Victorian cast-iron street lamp: fluted base, fluted shaft, ladder bar, hexagonal lantern cage.
+    // The glass is a separate geometry (streetLightLens) rendered with the emissive `lampGlow` material.
+    function createVictorianLampGeometries() {
+        const IRON = 0x25332d, IRON_HI = 0x34493f, GILT = 0xb8923a;
+        const parts = [];
+        parts.push(makeColoredCyl(2.3, 2.7, 1.6, 8, IRON, 0, 0.8, 0));
+        parts.push(makeColoredCyl(1.45, 2.05, 5.0, 8, IRON_HI, 0, 4.1, 0));
+        parts.push(makeColoredCyl(1.75, 1.75, 0.55, 8, IRON, 0, 6.85, 0));
+        parts.push(makeColoredCyl(0.62, 0.95, 9.5, 10, IRON, 0, 11.95, 0));
+        parts.push(makeColoredCyl(1.25, 1.25, 0.5, 10, IRON, 0, 16.9, 0));
+        parts.push(makeColoredBox(3.6, 0.32, 0.32, IRON, 0, 15.6, 0));
+        parts.push(makeColoredSphere(0.34, 1, GILT, 1, 1, 1, -1.8, 15.6, 0));
+        parts.push(makeColoredSphere(0.34, 1, GILT, 1, 1, 1, 1.8, 15.6, 0));
+        parts.push(makeColoredCyl(1.05, 1.55, 0.9, 6, IRON_HI, 0, 17.65, 0));
+        for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            parts.push(makeColoredBox(0.22, 3.4, 0.22, IRON, Math.cos(a) * 1.42, 19.75, Math.sin(a) * 1.42));
+        }
+        parts.push(makeColoredCyl(1.75, 1.75, 0.3, 6, IRON, 0, 21.55, 0));
+        parts.push(makeColoredCyl(0.22, 1.85, 1.5, 6, IRON_HI, 0, 22.35, 0));
+        parts.push(makeColoredSphere(0.5, 1, GILT, 1, 1, 1, 0, 23.3, 0));
+        const streetLight = mergeParts(parts);
+        const streetLightLens = mergeParts([makeColoredCyl(1.3, 1.3, 3.4, 6, 0xfff4b8, 0, 19.75, 0)]);
+        return { streetLight, streetLightLens };
+    }
+
+    // Dry-stone wall, 1 unit long on X, 1 unit tall, 1 unit thick (instances scale it to metres).
+    function createDryStoneWallGeometry() {
+        const rng = createSeededRandom(4242);
+        const parts = [];
+        const courses = [[0.0, 0.34], [0.34, 0.66]];
+        for (const [y0, y1] of courses) {
+            let x = -0.5;
+            while (x < 0.49) {
+                const w = Math.min(0.5 - x, 0.085 + rng() * 0.07);
+                const h = (y1 - y0) * (0.9 + rng() * 0.12);
+                const t = 0.78 + rng() * 0.22;
+                const b = new THREE.BoxGeometry(w * 0.96, h, t);
+                b.rotateY((rng() - 0.5) * 0.12);
+                b.translate(x + w / 2, y0 + h / 2, (rng() - 0.5) * 0.08);
+                const shade = 0.82 + rng() * 0.3;
+                parts.push(normalizeForMerge(b, () => [shade, shade * 0.99, shade * 0.95]));
+                x += w;
+            }
+        }
+        // Upright coping stones along the top
+        for (let i = 0; i < 9; i++) {
+            const w = 0.07 + rng() * 0.03;
+            const h = 0.26 + rng() * 0.12;
+            const b = new THREE.BoxGeometry(w, h, 0.62 + rng() * 0.16);
+            b.rotateZ((rng() - 0.5) * 0.12);
+            b.translate(-0.46 + i * 0.115, 0.66 + h / 2 - 0.02, (rng() - 0.5) * 0.06);
+            const shade = 0.9 + rng() * 0.2;
+            parts.push(normalizeForMerge(b, () => [shade, shade, shade * 0.96]));
+        }
+        return mergeParts(parts);
+    }
+
+    // Clinker rowing boat. Length on Z (bow +Z), beam on X, water line at y = 0.
+    function createRowingBoatGeometry() {
+        const L = 16, B = 5.0, steps = 12;
+        const ring = [];
+        const idx = [];
+        const pos = [];
+        // 5 points per section: gunwale L, chine L, keel, chine R, gunwale R
+        for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const z = (t - 0.5) * L;
+            const e = Math.abs(t * 2 - 1);
+            const half = (B / 2) * Math.pow(Math.max(0, 1 - Math.pow(e, 2.4)), 0.65);
+            const lift = Math.pow(e, 3.0) * 1.3; // bow/stern rise
+            const keel = -0.85 + lift * 0.4;
+            const gun = 1.35 + lift;
+            pos.push(-half, gun, z, -half * 0.78, 0.15, z, 0, keel, z, half * 0.78, 0.15, z, half, gun, z);
+        }
+        for (let i = 0; i < steps; i++) {
+            for (let k = 0; k < 4; k++) {
+                const a = i * 5 + k, b = (i + 1) * 5 + k;
+                idx.push(a, b, a + 1, a + 1, b, b + 1);
+            }
+        }
+        const hullRaw = new THREE.BufferGeometry();
+        hullRaw.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        hullRaw.setIndex(idx);
+        hullRaw.computeVertexNormals();
+        const hull = normalizeForMerge(hullRaw, (_x, y) => {
+            if (y > 0.75) return [0.86, 0.80, 0.66];   // cream upper strake
+            if (y > 0.05) return [0.14, 0.34, 0.45];   // painted blue
+            return [0.08, 0.17, 0.22];                   // tarred keel
+        });
+        const parts = [hull];
+        const wood = 0x9a7048, darkWood = 0x6d4a2c;
+        parts.push(makeColoredBox(B * 0.62, 0.18, L * 0.62, darkWood, 0, -0.45, 0));
+        for (const tz of [-3.6, 0.2, 3.8]) parts.push(makeColoredBox(B * 0.9, 0.34, 1.2, wood, 0, 0.55, tz));
+        parts.push(makeColoredBox(B * 0.7, 0.3, 1.5, wood, 0, 0.7, -6.3));
+        // Oars shipped fore-and-aft along the thwarts, blades at the stern
+        for (const s of [-1, 1]) {
+            parts.push(makeColoredCyl(0.09, 0.09, 9.0, 6, 0xb0884e, s * 1.0, 0.95, 0.4, Math.PI / 2, 0, 0));
+            parts.push(makeColoredBox(0.5, 0.08, 1.6, 0xc9a56a, s * 1.0, 0.95, -4.4));
+        }
+        return mergeParts(parts);
+    }
+
+    // Fan of reed blades with cattail heads. 1 unit tall (blade tips) — instance scale sets metres.
+    function createReedClumpGeometry() {
+        const rng = createSeededRandom(777);
+        const parts = [];
+        const blades = 11;
+        for (let b = 0; b < blades; b++) {
+            const ang = (b / blades) * Math.PI * 2 + rng() * 0.5;
+            const h = 0.78 + rng() * 0.3;
+            const lean = 0.05 + rng() * 0.22;
+            const g = new THREE.ConeGeometry(0.035, h, 3, 3);
+            g.translate(0, h / 2, 0);
+            g.rotateZ(lean);
+            g.rotateY(ang);
+            g.translate(Math.sin(ang) * 0.05, 0, Math.cos(ang) * 0.05);
+            const top = h;
+            parts.push(normalizeForMerge(g, (_x, y) => {
+                const t = THREE.MathUtils.clamp(y / top, 0, 1);
+                return [0.22 + t * 0.34, 0.42 + t * 0.30, 0.16 + t * 0.12];
+            }));
+            if (b % 3 === 0) {
+                const head = new THREE.CylinderGeometry(0.045, 0.045, 0.2, 5);
+                head.translate(0, h * 0.82, 0);
+                head.rotateZ(lean * 0.9);
+                head.rotateY(ang);
+                head.translate(Math.sin(ang) * 0.05, 0, Math.cos(ang) * 0.05);
+                parts.push(normalizeForMerge(head, () => [0.30, 0.17, 0.08]));
+            }
+        }
+        return mergeParts(parts);
+    }
+
+    // Weeping willow: short trunk, domed crown, ring of drooping frond strips.
+    function createWeepingWillowGeometry() {
+        const rng = createSeededRandom(31337);
+        const parts = [];
+        parts.push(makeColoredCyl(0.07, 0.13, 0.66, 7, 0x5a4328, 0, 0.33, 0));
+        const dome = new THREE.IcosahedronGeometry(0.34, 1);
+        dome.scale(1.0, 0.62, 1.0);
+        dome.translate(0, 0.66, 0);
+        parts.push(normalizeForMerge(dome, (_x, y) => {
+            const t = THREE.MathUtils.clamp((y - 0.45) / 0.45, 0, 1);
+            return [0.20 + t * 0.12, 0.40 + t * 0.14, 0.17 + t * 0.06];
+        }));
+        const fronds = 22, segs = 5;
+        for (let f = 0; f < fronds; f++) {
+            const a = (f / fronds) * Math.PI * 2 + rng() * 0.25;
+            const len = 0.82 + rng() * 0.3;
+            const reach = 0.50 + rng() * 0.12;
+            const pp = [];
+            const idx = [];
+            for (let s = 0; s <= segs; s++) {
+                const t = s / segs;
+                const r = 0.22 + reach * Math.sin(t * Math.PI * 0.5) * 0.9;
+                const y = 0.74 - len * Math.pow(t, 1.15) * 0.78;
+                const hw = 0.055 * (1 - 0.55 * t);
+                const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
+                const tx = -Math.sin(a), tz = Math.cos(a);
+                pp.push(cx - tx * hw, y, cz - tz * hw, cx + tx * hw, y, cz + tz * hw);
+            }
+            for (let s = 0; s < segs; s++) {
+                const i0 = s * 2;
+                idx.push(i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2);
+            }
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
+            g.setIndex(idx);
+            g.computeVertexNormals();
+            parts.push(normalizeForMerge(g, (_x, y) => {
+                const t = THREE.MathUtils.clamp((0.74 - y) / 0.7, 0, 1);
+                return [0.22 + t * 0.40, 0.44 + t * 0.30, 0.16 + t * 0.10];
+            }));
+        }
+        return mergeParts(parts);
     }
 
     // Emissive mask for the sash window texture: white = glass (glows at night), black = frame/glazing bars.
@@ -945,6 +1242,11 @@
             ctx.fillRect(pad, Math.round(h * 0.68) - 5, w - pad * 2, 10);
         }, 1, 1, anisotropy);
     }
+
+    // Instanced-batch chunk length along the river (m). Longer chunks = fewer draw calls (main + shadow pass) but coarser culling.
+    // 825 m measured ~6% fewer calls than 550 m; >= 900 m trips tools/test-tracks.mjs' rebuild-memory invariant
+    // (rarely-seen geometries such as the phone box are uploaded from a different camera view), so keep it at 825.
+    const CHUNK_LENGTH = 825;
 
     class VillageThemeImpl {
         constructor() {
@@ -971,6 +1273,7 @@
 
             this.textures = {};
             this.materials = {};
+            this.wind = { uWindTime: { value: 0 }, uWind: { value: 0.35 } };
             this.bridgeGeos = null;
             this.sidingSharedGeos = null;
             this.vehicleAssets = null;
@@ -984,6 +1287,7 @@
             this.trafficLights = [];
             this.benchParts = null;
             this.benchTransforms = [];
+            this.pubSites = [];
             this.sidingBannerMats = [];
             this.sidingBackingMat = null;
             this.sidingPostMat = null;
@@ -1025,6 +1329,8 @@
 
         update(dt, elapsed, weatherState) {
             if (!this.group) return;
+            this.wind.uWindTime.value = elapsed || 0;
+            if (weatherState && weatherState.wind !== undefined) this.wind.uWind.value = weatherState.wind;
             if (weatherState && weatherState.version !== this._glowVersion) {
                 this._glowVersion = weatherState.version;
                 const m = weatherState.emissiveMultiplier;
@@ -1412,6 +1718,43 @@
 
             this.bridgeGeos = createStoneBridgeGeometries();
 
+            // PBR tuning: slightly wetter slate, tactile meadow/towpath, less plastic foliage
+            const M = this.materials;
+            M.roofSlate.roughness = 0.60; M.roofSlate.metalness = 0.10;
+            M.stone.roughness = 0.82; M.bridgeStone.roughness = 0.80;
+            M.brick.roughness = 0.80; M.timber.roughness = 0.80;
+            M.towpath.roughness = 0.80; M.towpath.normalScale.set(0.95, 0.95);
+            M.meadow.normalScale.set(0.85, 0.85);
+            M.foliage.roughness = 0.78; M.foliageLush.roughness = 0.78;
+
+            // Distant hills: same look as foliage but never sways (huge instances)
+            M.hillFoliage = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.01, flatShading: true, envMapIntensity: 0.2 });
+            M.reeds = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.78, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.2 });
+            M.willow = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.22 });
+            M.rowboat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.62, metalness: 0.04, side: THREE.DoubleSide, envMapIntensity: 0.45 });
+            M.castIron = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0.55, envMapIntensity: 0.95 });
+
+            // World-space colour variation + wind sway (shared uniforms in this.wind)
+            const W = this.wind;
+            applyVillageShading(M.brick, W, 0.22, 0);
+            applyVillageShading(M.stucco, W, 0.14, 0);
+            applyVillageShading(M.roofTerracotta, W, 0.24, 0);
+            applyVillageShading(M.roofSlate, W, 0.20, 0);
+            applyVillageShading(M.stone, W, 0.24, 0);
+            applyVillageShading(M.bridgeStone, W, 0.20, 0);
+            applyVillageShading(M.timber, W, 0.14, 0);
+            applyVillageShading(M.towpath, W, 0.18, 0);
+            applyVillageShading(M.meadow, W, 0.34, 0);
+            applyVillageShading(M.grassLip, W, 0.22, 0);
+            applyVillageShading(M.cliffStrata, W, 0.18, 0);
+            applyVillageShading(M.asphalt, W, 0.08, 0);
+            applyVillageShading(M.foliage, W, 0.24, 1);
+            applyVillageShading(M.foliageLush, W, 0.26, 1);
+            applyVillageShading(M.hillFoliage, W, 0.14, 0);
+            applyVillageShading(M.reeds, W, 0.20, 2);
+            applyVillageShading(M.willow, W, 0.22, 4);
+            applyVillageShading(M.rowboat, W, 0, 3);
+
             // Night glow registry: emissiveIntensity = base + glow * weatherState.emissiveMultiplier
             this.registerGlow(this.materials.windowSash, 0.0, 1.6);
             this.registerGlow(this.materials.lampGlow, 0.0, 2.4);
@@ -1781,18 +2124,22 @@
                 }
             }
 
+            // Ribbons sharing material + shadow flags are merged into one mesh (24 draw calls -> 6).
+            const ribbonGroups = new Map();
             const addRibbon = (pos, uv, idx, mat, receiveShadow = true, castShadow = false, doubleSided = false) => {
                 const geo = new THREE.BufferGeometry();
                 geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
                 geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
                 geo.setIndex(idx);
                 geo.computeVertexNormals();
-                this.surfaceGeos.push(geo);
-                const m = new THREE.Mesh(geo, mat);
-                m.receiveShadow = receiveShadow;
-                m.castShadow = castShadow;
                 if (doubleSided) mat.side = THREE.DoubleSide;
-                this.surfaceGroup.add(m);
+                const key = mat.uuid + ':' + (castShadow ? 1 : 0) + (receiveShadow ? 1 : 0);
+                let grp = ribbonGroups.get(key);
+                if (!grp) {
+                    grp = { mat, receiveShadow, castShadow, geos: [] };
+                    ribbonGroups.set(key, grp);
+                }
+                grp.geos.push(geo);
             };
 
             addRibbon(lBankPos, lBankUv, lBankIdx, this.materials.timber, true, true);
@@ -1817,6 +2164,16 @@
             addRibbon(rC2Pos, rC2Uv, rC2Idx, this.materials.cliffStrata, true, false);
             addRibbon(lLip2Pos, lLip2Uv, lLip2Idx, this.materials.grassLip, true, true, true);
             addRibbon(rLip2Pos, rLip2Uv, rLip2Idx, this.materials.grassLip, true, true, true);
+
+            for (const grp of ribbonGroups.values()) {
+                const merged = grp.geos.length === 1 ? grp.geos[0] : mergeParts(grp.geos);
+                merged.computeBoundingSphere();
+                this.surfaceGeos.push(merged);
+                const m = new THREE.Mesh(merged, grp.mat);
+                m.receiveShadow = grp.receiveShadow;
+                m.castShadow = grp.castShadow;
+                this.surfaceGroup.add(m);
+            }
 
             // Flat-Shaded Vertex-Colored Distant Countryside Hills (r180 ColorManagement auto-linearizes hex!)
             const nearCol = new THREE.Color(track ? track.hillNear : 0x56a82e);
@@ -1882,6 +2239,7 @@
             this.benchGroup.children.forEach(m => { if (typeof m.dispose === 'function') m.dispose(); });
             this.benchGroup.clear();
             this.benchTransforms = [];
+            this.pubSites = [];
             this.bridgesGroup.clear();
             this.sidingsGroup.clear();
             this.trafficGroup.children.forEach(m => { if (typeof m.dispose === 'function') m.dispose(); });
@@ -1927,6 +2285,10 @@
                         paddockFence: createPaddockFenceGeometry(),
                         pennant: createPennantGeometry(),
                         rockBoulder: createRockBoulderGeometry(),
+                        dryStoneWall: createDryStoneWallGeometry(),
+                        rowingBoat: createRowingBoatGeometry(),
+                        reedClump: createReedClumpGeometry(),
+                        weepingWillow: createWeepingWillowGeometry(),
                         streetLight: this.streetAssets.streetLight,
                         streetLightLens: this.streetAssets.streetLightLens,
                         trafficLight: this.streetAssets.trafficLight,
@@ -1975,7 +2337,12 @@
                         vertexColorPbr: this.materials.vertexColorPbr,
                         vehicleMulti: this.materials.vehicleMulti,
                         corrugatedMetal: this.materials.corrugatedMetal,
-                        lampGlow: this.materials.lampGlow
+                        lampGlow: this.materials.lampGlow,
+                        hillFoliage: this.materials.hillFoliage,
+                        reeds: this.materials.reeds,
+                        willow: this.materials.willow,
+                        rowboat: this.materials.rowboat,
+                        castIron: this.materials.castIron
                     }
                 };
                 for (const g of Object.values(this.sceneryBuckets.geos)) {
@@ -1988,7 +2355,7 @@
             const color = new THREE.Color();
 
             const addInstRaw = (matKey, geoKey, x, y, z, sx, sy, sz, hexColor, rx = 0, ry = 0, rz = 0, castShadow = true) => {
-                const chunk = Math.floor(z / 550);
+                const chunk = Math.floor(z / CHUNK_LENGTH);
                 const key = `${chunk}:${matKey}:${geoKey}:${castShadow ? 1 : 0}`;
                 if (!buckets.has(key)) {
                     buckets.set(key, { matKey, geoKey, castShadow, items: [] });
@@ -2076,7 +2443,8 @@
                     addInst(matKey, geoKey, wx, cy + ly * s, wz, sx * s, sy * s, sz * s, col, lrx, yaw + lry, 0, castShadow);
                 };
 
-                const arch = archetype % 5;
+                const arch = (archetype === 5) ? 5 : archetype % 5;
+                if (arch === 5) this.pubSites.push({ x: cx, y: cy, z: cz, yaw });
 
                 if (arch === 0) {
                     const W = 72, H = 31, D = 30, roofH = 17;
@@ -2201,6 +2569,55 @@
                     place('woodTrim', 'paddockFence',  13.0, 0.2, winZ + 8.5, 17.0, 4.4, 1.0, 0x9b7048, 0, 0, false);
                     place('foliageLush', 'bushCluster', -16.0, 0.2, winZ + 4.0, 5.5, 4.8, 5.5, 0x4ba03c, 0, 0, false);
                     place('foliageLush', 'bushCluster',  16.0, 0.2, winZ + 4.0, 5.5, 4.8, 5.5, 0x4ba03c, 0, 0, false);
+                } else if (arch === 5) {
+                    // The village pub: whitewashed, slate roof, black timber framing, bay windows, hanging sign, glowing lanterns
+                    const W = 62, H = 31, D = 32, roofH = 17;
+                    const winZ = D / 2 + 0.25;
+                    place('stucco', 'wallBox', 0, H / 2, 0, W, H, D, 0xf3ede0);
+                    place('stucco', 'gableWall', 0, H, 0, D, roofH, W, 0xf3ede0, Math.PI / 2);
+                    place('roofSlate', 'gableRoof', 0, H - 0.1, 0, D + 1.0, roofH + 0.5, W + 1.2, 0xaebbc9, Math.PI / 2);
+                    for (const bx of [-27, -18, -9, 0, 9, 18, 27]) {
+                        place('woodTrim', 'box', bx, 23.6, winZ + 0.05, 1.0, 14.4, 0.5, 0x2a2118, 0, 0, false);
+                    }
+                    place('woodTrim', 'box', 0, 16.4, winZ + 0.05, W + 0.6, 1.0, 0.5, 0x2a2118, 0, 0, false);
+                    place('woodTrim', 'box', 0, 30.3, winZ + 0.05, W + 0.6, 1.0, 0.5, 0x2a2118, 0, 0, false);
+                    for (const wx of [-22.5, -4.5, 4.5, 22.5]) {
+                        place('windowSash', 'windowPane', wx, 23.5, winZ + 0.1, 6.4, 7.4, 0.6, 0xffffff, 0, 0, false);
+                    }
+                    place('doorPanel', 'doorPane', 0, 6.2, winZ, 5.8, 12.2, 0.6, 0x1f4a35, 0, 0, false);
+                    place('roofSlate', 'dormerRoof', 0, 12.8, winZ + 2.0, 9.6, 4.2, 4.8, 0xaebbc9, 0, 0, false);
+                    for (const bx of [-17, 17]) {
+                        place('stucco', 'box', bx, 6.4, winZ + 2.0, 18, 12.2, 4.2, 0xf3ede0, 0, 0, false);
+                        place('windowSash', 'windowPane', bx - 4.2, 7.0, winZ + 4.15, 7.4, 7.6, 0.6, 0xffffff, 0, 0, false);
+                        place('windowSash', 'windowPane', bx + 4.2, 7.0, winZ + 4.15, 7.4, 7.6, 0.6, 0xffffff, 0, 0, false);
+                        place('roofSlate', 'dormerRoof', bx, 12.6, winZ + 2.0, 19.0, 3.4, 5.6, 0xaebbc9, 0, 0, false);
+                    }
+                    // Hanging baskets either side of the door
+                    place('foliageLush', 'bushCluster', -7.2, 9.6, winZ + 1.4, 2.6, 2.0, 2.6, 0xf25c84, 0, 0, false);
+                    place('foliageLush', 'bushCluster', 7.2, 9.6, winZ + 1.4, 2.6, 2.0, 2.6, 0xffcc29, 0, 0, false);
+                    for (const cx of [-W * 0.38, W * 0.38]) {
+                        place('brick', 'lowWallBox', cx, H + roofH * 0.68, -1, 4.6, 12.0, 4.6, 0xd0947e);
+                        place('woodTrim', 'cyl', cx, H + roofH * 0.68 + 7.2, -1, 1.8, 2.6, 1.8, 0xb04d2a, 0, 0, false);
+                    }
+                    // Hanging pub sign on a wrought bracket
+                    place('woodTrim', 'box', 24, 21.4, winZ + 3.6, 0.6, 0.6, 7.2, 0x1c1c1c, 0, 0, false);
+                    place('woodTrim', 'box', 24, 17.9, winZ + 5.6, 0.5, 5.8, 6.0, 0x1f4a35, 0, 0, false);
+                    place('woodTrim', 'box', 24.32, 17.9, winZ + 5.6, 0.2, 3.2, 3.6, 0xe6c24a, 0, 0, false);
+                    place('woodTrim', 'box', 23.68, 17.9, winZ + 5.6, 0.2, 3.2, 3.6, 0xe6c24a, 0, 0, false);
+                    // Warm wall lanterns either side of the door (emissive: follow the atmosphere engine)
+                    for (const lx of [-4.4, 4.4]) {
+                        place('lampGlow', 'streetLightLens', lx, 12.4 - 19.75 * 0.45, winZ + 1.2, 0.45, 0.45, 0.45, 0xffffff, 0, 0, false);
+                    }
+                    // Forecourt: low stone walls (gap for the drive) and picnic tables
+                    place('stone', 'lowWallBox', -17, 2.2, winZ + 13, 20, 4.4, 2.0, 0xdcd2b8, 0, 0, false);
+                    place('stone', 'lowWallBox', 17, 2.2, winZ + 13, 20, 4.4, 2.0, 0xdcd2b8, 0, 0, false);
+                    for (const tx of [-14, 14]) {
+                        place('woodTrim', 'box', tx, 3.5, winZ + 8, 8.4, 0.6, 4.2, 0x8a6240, 0, 0, false);
+                        place('woodTrim', 'box', tx, 2.0, winZ + 5.2, 8.4, 0.5, 1.4, 0x7a5535, 0, 0, false);
+                        place('woodTrim', 'box', tx, 2.0, winZ + 10.8, 8.4, 0.5, 1.4, 0x7a5535, 0, 0, false);
+                        place('woodTrim', 'box', tx - 2.8, 1.75, winZ + 8, 0.8, 3.5, 4.8, 0x5d3d24, 0, 0, false);
+                        place('woodTrim', 'box', tx + 2.8, 1.75, winZ + 8, 0.8, 3.5, 4.8, 0x5d3d24, 0, 0, false);
+                    }
                 } else {
                     const wallCol = (archetype % 2 === 0) ? 0x6ea06a : 0x3b8aa4;
                     const doorCol = (archetype % 2 === 0) ? 0xc84e38 : 0xf2f2ec;
@@ -2252,6 +2669,7 @@
                 }
             };
 
+            let tier1HouseCount = 0;
             // 4. Populate Residential Countryside + Connected Driveways, Street Lights, Towpath Furniture & Cliff Boulders
             for (let z = -1260; z <= raceDistance + 520; z += 156) {
                 if (isNearBridge(z) || Math.abs(z + 460) < 62) continue;
@@ -2267,7 +2685,8 @@
                         const hx = pt.x + side * off1 * pt.right.x;
                         const hz = pt.z + side * off1 * pt.right.z;
                         const hy = tier1Y(off1) - 0.15;
-                        const arch = Math.floor(rng() * 5);
+                        let arch = Math.floor(rng() * 5);
+                        if ((tier1HouseCount++ % 11) === 5) arch = 5; // the village pub (no extra rng() draws)
                         spawnBritishHouse(hx, hy, hz, riverFaceYaw + (rng() - 0.5) * 0.08, arch, 1.62);
 
                         // Driveway / garden path connecting front gate (164m) straight to house
@@ -2317,13 +2736,13 @@
                         if (isNearBridge(slZ) || Math.abs(slZ + 460) < 55) continue;
                         const slPt = profile.getPoint(slZ);
                         addInst(
-                            'vertexColorPbr', 'streetLight',
+                            'castIron', 'streetLight',
                             slPt.x + side * 154.5 * slPt.right.x, 7.25, slPt.z + side * 154.5 * slPt.right.z,
                             1.0, 1.0, 1.0, 0xffffff, 0, (side === -1) ? slPt.heading : (slPt.heading + Math.PI), 0, false
                         );
                         if (lOff === 0) {
                             addInst(
-                                'vertexColorPbr', 'streetLight',
+                                'castIron', 'streetLight',
                                 slPt.x + side * 101.8 * slPt.right.x, 7.22, slPt.z + side * 101.8 * slPt.right.z,
                                 1.0, 1.0, 1.0, 0xffffff, 0, (side === -1) ? (slPt.heading + Math.PI) : slPt.heading, 0, false
                             );
@@ -2436,8 +2855,8 @@
                 const hp = profile.getPoint(hz);
                 const hx = hp.x + side * hOff * hp.right.x;
                 const hzW = hp.z + side * hOff * hp.right.z;
-                addInst('foliage', 'crown', hx, 138 + height * 0.28, hzW, rad, height, rad, 0x4ca23f, 0, 0, 0, false);
-                addInst('foliage', 'crown', hx + side * 75 * hp.right.x + 95 * hp.tangent.x, 130 + height * 0.20, hzW + side * 75 * hp.right.z + 95 * hp.tangent.z, rad * 0.72, height * 0.74, rad * 0.72, 0x57b547, 0, 0, 0, false);
+                addInst('hillFoliage', 'crown', hx, 138 + height * 0.28, hzW, rad, height, rad, 0x4ca23f, 0, 0, 0, false);
+                addInst('hillFoliage', 'crown', hx + side * 75 * hp.right.x + 95 * hp.tangent.x, 130 + height * 0.20, hzW + side * 75 * hp.right.z + 95 * hp.tangent.z, rad * 0.72, height * 0.74, rad * 0.72, 0x57b547, 0, 0, 0, false);
             }
 
             for (const [twZ, side, twOff] of [[1650, -1, 445], [3360, 1, 455]]) {
@@ -2471,7 +2890,7 @@
                 const rHp = profile.getPoint(hz);
                 const rHx = rHp.x + outerRearSide * 740 * rHp.right.x;
                 const rHz = rHp.z + outerRearSide * 740 * rHp.right.z;
-                addInst('foliage', 'crown', rHx, 142 + 210 * 0.28, rHz, 285, 210, 285, 0x4ca23f, 0, 0, 0, false);
+                addInst('hillFoliage', 'crown', rHx, 142 + 210 * 0.28, rHz, 285, 210, 285, 0x4ca23f, 0, 0, 0, false);
             }
             for (let rz = -560; rz >= -1120; rz -= 72) {
                 const rPt = profile.getPoint(rz);
@@ -2985,6 +3404,87 @@
             addInst('stone', 'wallBox', cx, cy + 60, cz - 34, 36, 120, 36, 0xe8ddc0, 0, 0.25, 0, false);
             addInst('roofSlate', 'cone', cx, cy + 148, cz - 34, 36, 60, 36, 0xb8c5d6, 0, 0.25, 0, false);
 
+            // 15. Village character dressing. Uses its OWN seeded stream so every placement above is unchanged.
+            {
+                const decoRng = createSeededRandom((RIVER_TRACKS.indexOf(track) + 1) * 104729 + 17);
+                const nearViaduct = (z, r) => Math.abs(z + 460) < r;
+                const nearBridgeBy = (z, r) => this.bridgeZPositions.some(bz => Math.abs(z - bz) < r);
+
+                // Dry-stone field walls on the tier-1 meadow, in the gaps between houses (clear of drives)
+                const wallOff = 176.0;
+                for (let z = -1260; z <= raceDistance + 520; z += 156) {
+                    for (const side of [-1, 1]) {
+                        const keep = decoRng() < 0.82;
+                        const z0 = z + 52, z1 = z + 104;
+                        if (!keep || isNearBridge(z0) || isNearBridge(z1) || nearViaduct(z0, 70)
+                            || isInSpecialZone(z0, side) || isInSpecialZone(z1, side)) continue;
+                        const a = profile.getPoint(z0), b = profile.getPoint(z1);
+                        const ax = a.x + side * wallOff * a.right.x, az = a.z + side * wallOff * a.right.z;
+                        const bx = b.x + side * wallOff * b.right.x, bz = b.z + side * wallOff * b.right.z;
+                        const len = Math.hypot(bx - ax, bz - az);
+                        const yaw = Math.atan2(-(bz - az), bx - ax); // local +X along the wall
+                        const shade = [0xd8d0bc, 0xc9c1ad, 0xe2dac6, 0xbdb5a2][Math.floor(decoRng() * 4)];
+                        addInst('stone', 'dryStoneWall', (ax + bx) / 2, tier1Y(wallOff) - 0.1, (az + bz) / 2,
+                            len, 4.6 + decoRng() * 1.0, 2.4, shade, 0, yaw, 0, false);
+                    }
+                }
+
+                // Moored clinker rowing boats alongside the timber banks (|x| 55.4-60.2 m: outside the +-50 m duck lanes)
+                const boats = [];
+                const boatTints = [0xffffff, 0xe9f1ff, 0xfff0dd, 0xeaffec];
+                for (let z = -380; z <= raceDistance + 300; z += 190) {
+                    for (const side of [-1, 1]) {
+                        const keep = decoRng() > 0.42;
+                        const bz = z + decoRng() * 70;
+                        const flip = decoRng() > 0.5 ? 0 : Math.PI;
+                        const tint = boatTints[Math.floor(decoRng() * boatTints.length)];
+                        if (!keep || nearBridgeBy(bz, 120) || nearViaduct(bz, 130)) continue;
+                        const pt = profile.getPoint(bz);
+                        boats.push({ z: bz, side });
+                        addInst('rowboat', 'rowingBoat',
+                            pt.x + side * 57.8 * pt.right.x, -0.05, pt.z + side * 57.8 * pt.right.z,
+                            1.0, 1.0, 1.0, tint, 0, pt.heading + flip, 0, false);
+                    }
+                }
+
+                // Reed beds hugging the bank foot (sway in the wind)
+                const reedTints = [0xffffff, 0xe8f0d0, 0xf4ecc8];
+                for (let z = -700; z <= raceDistance + 300; z += 24) {
+                    for (const side of [-1, 1]) {
+                        const keep = decoRng() > 0.3;
+                        const rz = z + decoRng() * 16;
+                        const off = 57.6 + decoRng() * 2.2;
+                        const h = 9.0 + decoRng() * 7.0;
+                        const w = 6.0 + decoRng() * 4.0;
+                        const yaw = decoRng() * 6.28;
+                        const tint = reedTints[Math.floor(decoRng() * reedTints.length)];
+                        if (!keep || nearBridgeBy(rz, 72) || nearViaduct(rz, 80)) continue;
+                        if (boats.some(b => b.side === side && Math.abs(b.z - rz) < 14)) continue;
+                        const pt = profile.getPoint(rz);
+                        addInst('reeds', 'reedClump', pt.x + side * off * pt.right.x, -0.6, pt.z + side * off * pt.right.z,
+                            w, h, w, tint, 0, yaw, 0, false);
+                    }
+                }
+
+                // Weeping willows on the verge, canopies drooping over the towpath
+                const willowTints = [0xffffff, 0xe9f2cf, 0xf6f0c8];
+                for (let z = -520; z <= raceDistance + 400; z += 150) {
+                    for (const side of [-1, 1]) {
+                        const keep = decoRng() > 0.45;
+                        const wz = z + decoRng() * 90;
+                        const off = 89.0 + decoRng() * 7.0;
+                        const sc = 26.0 + decoRng() * 10.0;
+                        const yaw = decoRng() * 6.28;
+                        const tint = willowTints[Math.floor(decoRng() * willowTints.length)];
+                        if (!keep || nearBridgeBy(wz, 110) || nearViaduct(wz, 90)) continue;
+                        const pt = profile.getPoint(wz);
+                        const wx = pt.x + side * off * pt.right.x, wzw = pt.z + side * off * pt.right.z;
+                        if (this.benchTransforms.some(bn => Math.hypot(bn.x - wx, bn.z - wzw) < 36)) continue;
+                        addInst('willow', 'weepingWillow', wx, 7.2, wzw, sc, sc, sc, tint, 0, yaw, 0, false);
+                    }
+                }
+            }
+
             // Materialize instanced wooden benches if models/bench.glb has finished loading
             this.rebuildBenchInstances();
 
@@ -3007,6 +3507,7 @@
                 instMesh.castShadow = castShadow;
                 instMesh.receiveShadow = true;
                 instMesh.frustumCulled = true;
+                instMesh.userData.batchKey = matKey + ':' + geoKey;
                 instMesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius);
 
                 for (let i = 0; i < items.length; i++) {

@@ -29,6 +29,7 @@
     //   skySunDir / waterSunDir : optional overrides so `sunny` matches the original look
     //   lightLevel : 0..1 brightness of the water-column / riverbed / reflections
     //   emissiveMultiplier : 0 = day (no glow), 1 = full night glow for windows/lamps/boats
+    //   wind       : 0..1 foliage/reed sway strength (stormy = 1); blended like everything else
     // ------------------------------------------------------------------------------------
     const ATMOSPHERE_PRESETS = {
         sunny: {
@@ -46,7 +47,7 @@
             emissiveMultiplier: 0.0,
             starAmount: 0.0, glare: 0.30,
             cloudColor: 0xffffff,
-            rain: 0.0, motes: 0.55, moteColor: 0xfff0c8, lightning: 0.0
+            rain: 0.0, motes: 0.55, moteColor: 0xfff0c8, lightning: 0.0, wind: 0.35
         },
         sunset: {
             label: 'Sunset',
@@ -62,7 +63,7 @@
             emissiveMultiplier: 0.55,
             starAmount: 0.0, glare: 1.0,
             cloudColor: 0xffb89e,
-            rain: 0.0, motes: 0.8, moteColor: 0xffc890, lightning: 0.0
+            rain: 0.0, motes: 0.8, moteColor: 0xffc890, lightning: 0.0, wind: 0.30
         },
         stormy: {
             label: 'Stormy',
@@ -78,7 +79,7 @@
             emissiveMultiplier: 0.75,
             starAmount: 0.0, glare: 0.0,
             cloudColor: 0x4a525c,
-            rain: 1.0, motes: 0.0, moteColor: 0xffffff, lightning: 1.0
+            rain: 1.0, motes: 0.0, moteColor: 0xffffff, lightning: 1.0, wind: 1.0
         },
         midnight: {
             label: 'Midnight',
@@ -94,14 +95,14 @@
             emissiveMultiplier: 1.4,
             starAmount: 1.0, glare: 0.0,
             cloudColor: 0x2a3550,
-            rain: 0.0, motes: 0.0, moteColor: 0xbfe8ff, lightning: 0.0
+            rain: 0.0, motes: 0.0, moteColor: 0xbfe8ff, lightning: 0.0, wind: 0.20
         }
     };
 
     const NUM_KEYS = [
         'fogDensity', 'sunIntensity', 'fillIntensity', 'hemiIntensity', 'ambientIntensity',
         'envIntensity', 'exposure', 'reflectivity', 'chop', 'specular', 'lightLevel',
-        'emissiveMultiplier', 'starAmount', 'glare', 'rain', 'motes', 'lightning'
+        'emissiveMultiplier', 'starAmount', 'glare', 'rain', 'motes', 'lightning', 'wind'
     ];
     const COL_KEYS = [
         'skyTop', 'skyMid', 'skyHorizon', 'fogColor', 'sunColor', 'fillColor',
@@ -187,6 +188,7 @@
                 flash: 0,
                 rainAmount: 0,
                 lightLevel: 1,
+                wind: 0.35,
                 version: 0
             };
             this.sunOffset = new THREE.Vector3(135, 210, 115); // replaced by cur.sunOffset in init
@@ -411,6 +413,7 @@
                 u.uReflectivity.value = s.reflectivity;
                 u.uSpecular.value = s.specular;
                 u.uLightLevel.value = lightLevel;
+                if (u.uRain) u.uRain.value = s.rain;
             }
             if (this.riverbedMat) {
                 const u = this.riverbedMat.uniforms;
@@ -454,6 +457,7 @@
             w.flash = this._flash;
             w.rainAmount = s.rain;
             w.lightLevel = s.lightLevel;
+            w.wind = s.wind;
             if (Math.abs(s.emissiveMultiplier - this._lastPublishedEmissive) > 0.002) {
                 this._lastPublishedEmissive = s.emissiveMultiplier;
                 w.emissiveMultiplier = s.emissiveMultiplier;

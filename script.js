@@ -830,6 +830,7 @@ function generateTrackHazards(customSettings) {
     hazardsGroup.clear();
     activeHazards = [];
     window.activeHazards = activeHazards;
+    if (RiverWorld && RiverWorld.setWaterObstacles) RiverWorld.setWaterObstacles(activeHazards); // water foam/ripples (same array is filled below)
 
     if (!RiverWorld || (!RiverWorld.lilyPadTemplate && !RiverWorld.reedTemplate)) return;
 
@@ -3160,6 +3161,7 @@ function animate() {
     }
 
     renderer.render(scene, camera);
+    if (window.PerfStats) window.PerfStats.frame(renderer);
 }
 
 window.addEventListener('resize', () => {

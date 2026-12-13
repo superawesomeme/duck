@@ -16,7 +16,8 @@ the **projector** (`index.html`) and the **tote controller** (`admin.html`). Ser
 | `js/atmosphere-engine.js` | `AtmosphereEngine`: data-driven weather presets (`sunny`, `sunset`, `stormy`, `midnight`). Owns sky dome, PMREM env (built once), `FogExp2`, sun/fill/hemi light values, water/riverbed uniforms, clouds, rain, motes, lightning, `weatherState` + `sunOffset`. Allocated once; presets only retarget uniforms (2.5 s blend). |
 | `js/themes/theme-manager.js` | `ThemeManager` registry/switcher, ref-counted `TextureCache`, `ResourceTracker`. Header comment is the **theme interface contract**. |
 | `js/themes/theme-utils.js` | `ThemeUtils`: shared geometry/canvas helpers for themes (seeded RNG, `mergeParts`, coloured primitives, rock boulder). |
-| `js/themes/village-theme.js` | `VillageTheme` ("British Village"): all riverbank terrain, buildings, bridges, roads, foliage, props, traffic, benches. |
+| `js/themes/village-theme.js` | `VillageTheme` ("British Village"): all riverbank terrain (ribbons merged per material), buildings (incl. the pub archetype), bridges, roads, foliage, Victorian lamps, dry-stone walls, moored rowing boats, willows, reeds, props, traffic, benches. `applyVillageShading()` patches materials with world-space colour variation and wind sway/boat bob (strength = per-material uniform so programs are shared). Scenery batches are chunked every `CHUNK_LENGTH` m (see the comment there before changing it). |
+| `js/perf-stats.js` | Optional `?perf=1` overlay: fps / 1% low / draw calls / triangles / geometries / textures (console every 2 s + `window.__perf`). No-op without the parameter. Hooked after `renderer.render()` in `animate()`. |
 | `script.js` (~3.1k lines) | Projector logic: race state machine, audio, hazards, duck racers, camera, leaderboard, fireworks, BroadcastChannel handler, `animate()` loop. |
 | `tools/` | Servers, generators and tests (see Verification). `tools/package.json` is for GLB generation only (stale three@0.128). |
 | `ATTRIBUTIONS.md`, `APP_INFO.credits` in `data.js` | CC-BY credits for bench, fish, rocks. Update both when adding third-party assets. |
@@ -66,7 +67,7 @@ Target: a venue projector PC/laptop at steady 60 fps. Some current code predates
 
 World geometry and atmosphere are separate. Nothing in a theme may touch sky, fog, lights, PMREM, or the water/riverbed materials.
 
-**Weather presets** live in the `ATMOSPHERE_PRESETS` table in `js/atmosphere-engine.js` (sky colours, `fogColor/fogDensity`, sun/fill/hemi colours + intensities, `envIntensity`, `exposure`, water shallow/deep/reflectivity/chop/specular, `emissiveMultiplier`, rain/motes/lightning flags). To add a preset: add the table entry and an entry in `WEATHER_PRESETS_META` (`data.js`). `sunny` uses each track's own `RIVER_TRACKS` palette (`usesTrackPalette`); the others override it. Night/dusk glow comes from `emissiveIntensity` (never lights): themes receive `weatherState.emissiveMultiplier` in `update()`.
+**Weather presets** live in the `ATMOSPHERE_PRESETS` table in `js/atmosphere-engine.js` (sky colours, `fogColor/fogDensity`, sun/fill/hemi colours + intensities, `envIntensity`, `exposure`, water shallow/deep/reflectivity/chop/specular, `emissiveMultiplier`, rain/motes/lightning flags, `wind` 0..1 = foliage/reed sway strength, also published as `weatherState.wind`). To add a preset: add the table entry and an entry in `WEATHER_PRESETS_META` (`data.js`). `sunny` uses each track's own `RIVER_TRACKS` palette (`usesTrackPalette`); the others override it. Night/dusk glow comes from `emissiveIntensity` (never lights): themes receive `weatherState.emissiveMultiplier` in `update()`.
 
 **Theme interface** (`ThemeManager.register(theme)` throws naming any missing member):
 
