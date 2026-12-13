@@ -233,6 +233,36 @@ async function runDualScreenTest() {
             throw new Error('Projector did not update preview with dividend badge after submission');
         }
 
+        // Scene settings: a raw OTHER_SETTINGS_UPDATED broadcast carrying weather must reach the projector live
+        await adminPage.evaluate(`
+            (() => {
+                const ch = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+                ch.postMessage({ type: 'OTHER_SETTINGS_UPDATED', settings: Object.assign({}, loadPersistentOtherSettings(), { weather: 'midnight', theme: 'village' }) });
+                ch.close();
+            })()
+        `);
+        await delay(800);
+        const weatherSync = await projectorPage.evaluate(`
+            (() => ({
+                presetId: AtmosphereEngine.weatherState.presetId,
+                theme: ThemeManager.active && ThemeManager.active.id,
+                emissive: AtmosphereEngine.weatherState.emissiveMultiplier
+            }))()
+        `);
+        console.log('Projector weather after OTHER_SETTINGS_UPDATED:', weatherSync);
+        if (weatherSync.presetId !== 'midnight' || weatherSync.theme !== 'village') {
+            throw new Error('Projector did not apply weather/theme from OTHER_SETTINGS_UPDATED');
+        }
+        // A projector in the middle of a fade still reports the target preset; restore sunny
+        await adminPage.evaluate(`
+            (() => {
+                const ch = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
+                ch.postMessage({ type: 'OTHER_SETTINGS_UPDATED', settings: Object.assign({}, loadPersistentOtherSettings(), { weather: 'sunny' }) });
+                ch.close();
+            })()
+        `);
+        await delay(500);
+
         console.log('\n===========================================');
         console.log('DUAL SCREEN PROJECTOR SYNC PASSED 100%!');
         console.log('===========================================\n');

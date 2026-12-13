@@ -411,6 +411,110 @@ async function runOtherSettingsTest() {
             throw new Error('Settings did not stay fixed across new session reset!');
         }
 
+        console.log('\n--- 8. Testing Scene & Atmosphere (Theme + Weather) ---');
+        const sceneUi = await adminPage.evaluate(`
+            (() => {
+                const t = document.getElementById('setting-theme');
+                const w = document.getElementById('setting-weather');
+                return {
+                    themeOptions: t ? Array.from(t.options).map(o => o.value) : null,
+                    weatherOptions: w ? Array.from(w.options).map(o => o.value) : null,
+                    registryIds: THEME_REGISTRY.map(x => x.id),
+                    themeValue: t && t.value,
+                    weatherValue: w && w.value
+                };
+            })()
+        `);
+        console.log('Scene UI:', sceneUi);
+        if (!sceneUi.themeOptions || JSON.stringify(sceneUi.themeOptions) !== JSON.stringify(sceneUi.registryIds)) {
+            throw new Error('Theme select does not list THEME_REGISTRY');
+        }
+        for (const id of ['sunny', 'sunset', 'stormy', 'midnight']) {
+            if (!sceneUi.weatherOptions || !sceneUi.weatherOptions.includes(id)) throw new Error('Weather select missing ' + id);
+        }
+        if (sceneUi.themeValue !== 'village' || sceneUi.weatherValue !== 'sunny') {
+            throw new Error('Scene defaults should be village / sunny');
+        }
+
+        await adminPage.evaluate(`
+            (() => {
+                const w = document.getElementById('setting-weather');
+                w.value = 'stormy';
+                w.dispatchEvent(new Event('change', { bubbles: true }));
+            })()
+        `);
+        await delay(1200);
+
+        const stormyCheck = await Promise.all([
+            adminPage.evaluate(`JSON.parse(localStorage.getItem('quacky_other_settings') || '{}')`),
+            projectorPage.evaluate(`
+                (() => ({
+                    presetId: AtmosphereEngine.weatherState.presetId,
+                    themeId: ThemeManager.active && ThemeManager.active.id,
+                    fog: scene.fog && scene.fog.isFogExp2 === true
+                }))()
+            `)
+        ]);
+        console.log('Stormy persisted / projector:', stormyCheck[0].weather, stormyCheck[0].theme, stormyCheck[1]);
+        if (stormyCheck[0].weather !== 'stormy' || stormyCheck[0].theme !== 'village') {
+            throw new Error('Weather/theme not persisted to quacky_other_settings');
+        }
+        if (stormyCheck[1].presetId !== 'stormy') throw new Error('Projector did not switch to stormy weather live');
+        if (stormyCheck[1].themeId !== 'village') throw new Error('Projector active theme is not village');
+        if (!stormyCheck[1].fog) throw new Error('Projector scene fog is not FogExp2');
+
+        // Invalid ids must be rejected, not stored
+        await adminPage.evaluate(`
+            (() => {
+                const raw = JSON.parse(localStorage.getItem('quacky_other_settings'));
+                raw.weather = 'tornado'; raw.theme = 'atlantis';
+                localStorage.setItem('quacky_other_settings', JSON.stringify(raw));
+                const v = loadPersistentOtherSettings();
+                window.__invalidScene = { weather: v.weather, theme: v.theme };
+                raw.weather = 'stormy'; raw.theme = 'village';
+                localStorage.setItem('quacky_other_settings', JSON.stringify(raw));
+            })()
+        `);
+        const invalidScene = await adminPage.evaluate('window.__invalidScene');
+        if (invalidScene.weather !== 'sunny' || invalidScene.theme !== 'village') {
+            throw new Error('Invalid weather/theme ids were not defaulted: ' + JSON.stringify(invalidScene));
+        }
+
+        // NEW SESSION must keep the scene settings (like the other persisted settings)
+        await adminPage.evaluate(`
+            (() => {
+                resetSessionData();
+                window.location.reload();
+            })()
+        `);
+        await delay(1500);
+        const sceneAfterReset = await adminPage.evaluate(`
+            (() => {
+                const s = JSON.parse(localStorage.getItem('quackySession_v1'));
+                return {
+                    weather: s.settings?.weather,
+                    theme: s.settings?.theme,
+                    uiWeather: document.getElementById('setting-weather').value
+                };
+            })()
+        `);
+        console.log('Scene after NEW SESSION:', sceneAfterReset);
+        if (sceneAfterReset.weather !== 'stormy' || sceneAfterReset.theme !== 'village' || sceneAfterReset.uiWeather !== 'stormy') {
+            throw new Error('Scene settings did not survive new session reset!');
+        }
+
+        // Restore sunny so the persisted state is left tidy
+        await adminPage.evaluate(`
+            (() => {
+                const w = document.getElementById('setting-weather');
+                w.value = 'sunny';
+                w.dispatchEvent(new Event('change', { bubbles: true }));
+            })()
+        `);
+        await delay(800);
+        const backToSunny = await projectorPage.evaluate('AtmosphereEngine.weatherState.presetId');
+        if (backToSunny !== 'sunny') throw new Error('Projector did not return to sunny');
+
         console.log('\n===========================================');
         console.log('ALL OTHER SETTINGS TESTS PASSED 100%!');
         console.log('===========================================\n');

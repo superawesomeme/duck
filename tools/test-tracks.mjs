@@ -240,6 +240,66 @@ try {
         bridges: result.bridges
     }, null, 2));
 
+    // ---- Theme contract, light budget and live weather/theme memory stability ----
+    const theme = await page.evaluate(`(async () => {
+        const out = {};
+        // 1. Contract: register() must reject a malformed theme and name the missing member
+        try { ThemeManager.register({ id: 'broken', label: 'Broken', init() {} }); out.rejected = false; }
+        catch (e) { out.rejected = true; out.rejectMsg = String(e.message); }
+        out.registered = ThemeManager.list().map(t => t.id);
+        out.registryIds = THEME_REGISTRY.map(t => t.id);
+        out.active = ThemeManager.active && ThemeManager.active.id;
+        for (const m of ['init', 'build', 'update', 'dispose']) {
+            if (typeof ThemeManager.active[m] !== 'function') throw new Error('Active theme missing ' + m + '()');
+        }
+
+        // 2. No per-lamp / per-window lights: only sun + fill + hemisphere (+ ambient)
+        let point = 0, spot = 0, casters = 0;
+        scene.traverse(o => {
+            if (o.isPointLight) point++;
+            if (o.isSpotLight) spot++;
+            if (o.isLight && o.castShadow) casters++;
+        });
+        out.point = point; out.spot = spot; out.shadowCasters = casters;
+        out.fogExp2 = !!(scene.fog && scene.fog.isFogExp2);
+
+        // 3. Weather cycles must create/destroy nothing on the GPU
+        const mem = () => renderer.info.memory.geometries + '/' + renderer.info.memory.textures;
+        const frames = async (n) => { for (let i = 0; i < n; i++) { AtmosphereEngine.update(0.7, i, camera); renderer.render(scene, camera); } };
+        // Warm-up pass: rain/mote geometry is uploaded lazily the first time it becomes visible
+        for (const id of ['sunset', 'stormy', 'midnight', 'sunny']) { AtmosphereEngine.setPreset(id, { immediate: true }); await frames(2); }
+        const base = mem();
+        const seen = [];
+        for (let c = 0; c < 4; c++) {
+            for (const id of ['sunset', 'stormy', 'midnight', 'sunny']) {
+                AtmosphereEngine.setPreset(id);
+                await frames(5);
+                seen.push(AtmosphereEngine.weatherState.presetId);
+            }
+        }
+        out.weatherBase = base; out.weatherAfter = mem(); out.weatherSeen = seen.slice(0, 4);
+
+        // 4. Forced theme rebuilds must also return to the same footprint
+        for (let c = 0; c < 3; c++) {
+            await ThemeManager.setTheme(ThemeManager.active.id, { force: true });
+            updateTrackForCurrentRace();
+            await frames(2);
+        }
+        out.themeAfter = mem();
+        out.sceneryAfter = RiverWorld.sceneryGroup.children.length;
+        out.chunksCulled = RiverWorld.sceneryGroup.children.every(m => m.frustumCulled && m.geometry.boundingSphere);
+        return out;
+    })()`);
+    console.log(JSON.stringify(theme));
+    assert(theme.rejected && /(build|update|dispose)/.test(theme.rejectMsg), 'ThemeManager.register accepted a malformed theme: ' + theme.rejectMsg);
+    assert(JSON.stringify(theme.registered) === JSON.stringify(theme.registryIds), 'Registered themes do not match THEME_REGISTRY');
+    assert(theme.point === 0 && theme.spot === 0, 'Point/Spot lights found in scene (use emissive materials)');
+    assert(theme.shadowCasters <= 1, 'More than one shadow-casting light: ' + theme.shadowCasters);
+    assert(theme.fogExp2, 'Scene fog is not FogExp2');
+    assert(theme.weatherAfter === theme.weatherBase, 'Weather cycling changed GPU memory: ' + theme.weatherBase + ' -> ' + theme.weatherAfter);
+    assert(theme.themeAfter === theme.weatherBase, 'Forced theme rebuild leaked GPU memory: ' + theme.weatherBase + ' -> ' + theme.themeAfter);
+    assert(theme.sceneryAfter > 0 && theme.chunksCulled, 'Scenery missing or not frustum-culled after theme rebuild');
+
     assert(new Set(result.reports.map(r => r.id)).size === 8, 'River maps are not unique');
     assert(new Set(result.reports.map(r => JSON.stringify(r.samples))).size === 8, 'River routes are not unique');
     assert(result.racerCount === 8 && result.distance === 4200, 'Simulation contract changed');
