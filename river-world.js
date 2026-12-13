@@ -858,7 +858,7 @@
         tcParts.push(makeColoredCyl(0.18, 0.44, 1.2, 8, 0xff5a18, 0, 3.6, 0));
         const trafficCone = mergeParts(tcParts);
 
-        // 5. Red K6 British Telephone Box (6.4 x 15.6 x 6.4m)
+        // 5. Red K6 British Telephone Box (13.6 x 31.2 x 13.6m, 200% scale)
         const kbParts = [];
         kbParts.push(makeColoredBox(6.8, 0.8, 6.8, 0x22262c, 0, 0.4, 0));
         kbParts.push(makeColoredBox(6.2, 12.6, 6.2, 0xd41c24, 0, 7.1, 0));
@@ -868,14 +868,16 @@
         kbParts.push(makeColoredBox(4.6, 0.5, 6.45, 0xd41c24, 0, 7.4, 0));
         kbParts.push(makeColoredBox(4.6, 0.5, 6.45, 0xd41c24, 0, 10.2, 0));
         const phoneBox = mergeParts(kbParts);
+        phoneBox.scale(2.0, 2.0, 2.0);
 
-        // 6. Crimson Royal Mail Pillar Postbox
+        // 6. Crimson Royal Mail Pillar Postbox (9.6 x 19.5 x 9.6m, 200% scale)
         const pbParts = [];
         pbParts.push(makeColoredCyl(2.2, 2.4, 1.4, 10, 0x20242a, 0, 0.7, 0));
         pbParts.push(makeColoredCyl(1.9, 1.9, 6.8, 10, 0xc91a22, 0, 4.8, 0));
         pbParts.push(makeColoredSphere(2.05, 1, 0xc91a22, 1.0, 0.65, 1.0, 0, 8.4, 0));
         pbParts.push(makeColoredBox(1.8, 0.5, 0.6, 0x1a1d22, 0, 6.9, 1.85));
         const postBox = mergeParts(pbParts);
+        postBox.scale(2.0, 2.0, 2.0);
 
         // 7. Wooden Picnic Table & Village Noticeboard & Green Litter Bin
         const ptParts = [];
@@ -2924,23 +2926,23 @@
                         }
                     }
 
-                    // Riverside Wooden Park Benches (models/bench.glb at ~400% size on grass verge facing river)
+                    // Riverside Wooden Park Benches (models/bench.glb at 200% increased scale = 10.0 on grass verge facing river)
                     const benchZ = z + 32;
                     if (!isNearBridge(benchZ) && Math.abs(benchZ + 460) >= 62) {
                         const benchPt = profile.getPoint(benchZ);
                         const benchYaw = (side === -1) ? (benchPt.heading + Math.PI / 2) : (benchPt.heading - Math.PI / 2);
                         this.benchTransforms.push({
-                            x: benchPt.x + side * 87.5 * benchPt.right.x,
+                            x: benchPt.x + side * 91.5 * benchPt.right.x,
                             y: 7.22,
-                            z: benchPt.z + side * 87.5 * benchPt.right.z,
+                            z: benchPt.z + side * 91.5 * benchPt.right.z,
                             yaw: benchYaw,
-                            scale: 5.0
+                            scale: 10.0
                         });
                     }
 
                     for (let fb = 0; fb < 2; fb++) {
-                        const fz = z + 18 + fb * 68;
-                        if (isNearBridge(fz)) continue;
+                        const fz = z + 72 + fb * 54;
+                        if (isNearBridge(fz) || Math.abs(fz - 96) < 22) continue;
                         const fPt = profile.getPoint(fz);
                         const fOff = 94.0 + rng() * 4.5;
                         const fx = fPt.x + side * fOff * fPt.right.x;
@@ -3046,16 +3048,16 @@
             }
 
             // 5b. Showcase Wooden Benches near Start Grid + Lush Rear-Bend Woodland Screen (concealing distant river end behind curves & hills)
-            for (const sz of [24, 130]) {
+            for (const sz of [96]) {
                 const sPt = profile.getPoint(sz);
                 for (const side of [-1, 1]) {
                     const sYaw = (side === -1) ? (sPt.heading + Math.PI / 2) : (sPt.heading - Math.PI / 2);
                     this.benchTransforms.push({
-                        x: sPt.x + side * 87.5 * sPt.right.x,
+                        x: sPt.x + side * 91.5 * sPt.right.x,
                         y: 7.22,
-                        z: sPt.z + side * 87.5 * sPt.right.z,
+                        z: sPt.z + side * 91.5 * sPt.right.z,
                         yaw: sYaw,
-                        scale: 5.0
+                        scale: 10.0
                     });
                 }
             }
@@ -3237,11 +3239,13 @@
                     const czC = pt.z + side * 106.2 * pt.right.z + (k * 6.5 - 12) * pt.tangent.z;
                     addInst('vertexColorPbr', 'trafficCone', cxC, 7.26, czC, 1.1, 1.1, 1.1, 0xffffff, 0, 0, 0, false);
                 }
-                const boxPt = profile.getPoint(cz + 26);
-                const kbX = boxPt.x + side * 159.0 * boxPt.right.x;
-                const kbZ = boxPt.z + side * 159.0 * boxPt.right.z;
-                addInst('vertexColorPbr', 'phoneBox', kbX, 7.25, kbZ, 1.0, 1.0, 1.0, 0xffffff, 0, boxPt.heading, 0, true);
-                addInst('vertexColorPbr', 'postBox', kbX + boxPt.tangent.x * 11, 7.25, kbZ + boxPt.tangent.z * 11, 1.0, 1.0, 1.0, 0xffffff, 0, boxPt.heading, 0, false);
+                const boxZ = Math.round((cz + 26 + 1260 - 31) / 78) * 78 - 1260 + 31;
+                const boxPt = profile.getPoint(boxZ);
+                const boxFaceYaw = (side === -1) ? (boxPt.heading + Math.PI / 2) : (boxPt.heading - Math.PI / 2);
+                const kbX = boxPt.x + side * 164.5 * boxPt.right.x;
+                const kbZ = boxPt.z + side * 164.5 * boxPt.right.z;
+                addInst('vertexColorPbr', 'phoneBox', kbX, 7.25, kbZ, 1.0, 1.0, 1.0, 0xffffff, 0, boxFaceYaw, 0, true);
+                addInst('vertexColorPbr', 'postBox', kbX + boxPt.tangent.x * 18, 7.25, kbZ + boxPt.tangent.z * 18, 1.0, 1.0, 1.0, 0xffffff, 0, boxFaceYaw, 0, false);
             }
 
             // Moving British Cars & Delivery Vans (36 rounded metallic 200%-scale vehicles obeying UK keep-left lanes & traffic signals!)
@@ -3311,8 +3315,8 @@
                     addInst('vertexColorPbr', 'picnicTable', bx - 26 * dPt.right.x, pY + 1.0, bz - 26 * dPt.right.z, 1.4, 1.4, 1.4, 0xffffff, 0, pYaw, 0, true);
                 }
                 addInst('vertexColorPbr', 'noticeBoard', dPt.x - 170 * dPt.right.x + 28 * dPt.tangent.x, tier1Y(170), dPt.z - 170 * dPt.right.z + 28 * dPt.tangent.z, 1.4, 1.4, 1.4, 0xffffff, 0, pYaw, 0, true);
-                addInst('vertexColorPbr', 'phoneBox', dPt.x - 168 * dPt.right.x - 32 * dPt.tangent.x, tier1Y(168), dPt.z - 168 * dPt.right.z - 32 * dPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, pYaw, 0, true);
-                addInst('vertexColorPbr', 'postBox', dPt.x - 168 * dPt.right.x - 18 * dPt.tangent.x, tier1Y(168), dPt.z - 168 * dPt.right.z - 18 * dPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, pYaw, 0, false);
+                addInst('vertexColorPbr', 'phoneBox', dPt.x - 170 * dPt.right.x - 42 * dPt.tangent.x, tier1Y(170), dPt.z - 170 * dPt.right.z - 42 * dPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, pYaw, 0, true);
+                addInst('vertexColorPbr', 'postBox', dPt.x - 170 * dPt.right.x - 24 * dPt.tangent.x, tier1Y(170), dPt.z - 170 * dPt.right.z - 24 * dPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, pYaw, 0, false);
             }
 
             // 10. SPECIAL ZONES 2 & 5: British Village Playgrounds ([1580, +1] and [3650, -1])
@@ -4212,8 +4216,9 @@
             const src = this.troutTemplate || this.fallbackTroutTemplate;
             if (!src) return;
 
-            const TROUT_COUNT = 14;
+            const TROUT_COUNT = 5;
             const rng = createSeededRandom(9042);
+            const laneOffsets = [-32, -16, 0, 16, 32];
 
             for (let i = 0; i < TROUT_COUNT; i++) {
                 const wrapper = new THREE.Group();
@@ -4247,12 +4252,13 @@
                 wrapper.add(clone);
                 this.troutGroup.add(wrapper);
 
-                const initLat = (rng() - 0.5) * 48;
+                const initLat = THREE.MathUtils.clamp(laneOffsets[i % laneOffsets.length] + (rng() - 0.5) * 6.0, -36, 36);
                 this.troutItems.push({
                     group: wrapper,
                     mixer,
                     swimAction,
-                    s: -140 + i * 28,
+                    scale: s,
+                    s: -168 + i * 84,
                     lat: initLat,
                     baseLat: initLat,
                     depthY: -6.3 - rng() * 0.7,
@@ -4268,7 +4274,11 @@
                     jumpStartS: 0,
                     jumpEndS: 0,
                     jumpStartLat: 0,
-                    jumpEndLat: 0
+                    jumpEndLat: 0,
+                    fwdX: 0,
+                    fwdY: 0,
+                    fwdZ: 1,
+                    hitRacers: new Set()
                 });
             }
             this.resetTroutPositions(this.activeProfile);
@@ -4280,15 +4290,22 @@
             for (let i = 0; i < this.troutItems.length; i++) {
                 const t = this.troutItems[i];
                 t.state = 'swim';
-                t.s = -160 + i * 28;
+                t.s = -168 + i * 84;
                 t.lat = t.baseLat;
+                t.fwdX = 0;
+                t.fwdY = 0;
+                t.fwdZ = t.dir < 0 ? -1 : 1;
+                if (t.hitRacers) t.hitRacers.clear();
                 if (prof) {
                     const pt = prof.getPoint(t.s);
                     t.group.position.set(pt.x + t.lat * pt.right.x, t.depthY, pt.z + t.lat * pt.right.z);
-                    t.group.rotation.set(0, pt.heading + (t.dir < 0 ? Math.PI : 0), 0);
+                    const swimYaw = pt.heading + (t.dir < 0 ? Math.PI : 0);
+                    t.group.rotation.set(0, swimYaw, 0);
+                    t.fwdX = Math.sin(swimYaw);
+                    t.fwdZ = Math.cos(swimYaw);
                 }
             }
-            this.nextTroutJumpTime = 1.6;
+            this.nextTroutJumpTime = 2.2;
         }
 
         updateTrout(deltaReal, deltaSim, time, camera) {
@@ -4302,17 +4319,17 @@
                 camera.getWorldDirection(viewDir);
                 anchorZ = camera.position.z + viewDir.z * 110.0;
             }
-            const minWin = anchorZ - 170;
-            const maxWin = anchorZ + 170;
+            const minWin = anchorZ - 210;
+            const maxWin = anchorZ + 210;
             const span = maxWin - minWin;
 
             // Trigger occasional fish breach inside camera view window
             if (time >= this.nextTroutJumpTime) {
-                this.nextTroutJumpTime = time + 2.0 + Math.random() * 1.4;
+                this.nextTroutJumpTime = time + 2.8 + Math.random() * 2.2;
                 const candidates = [];
                 for (let i = 0; i < this.troutItems.length; i++) {
                     const tr = this.troutItems[i];
-                    if (tr.state === 'swim' && tr.s > anchorZ - 85 && tr.s < anchorZ + 95) {
+                    if (tr.state === 'swim' && tr.s > anchorZ - 110 && tr.s < anchorZ + 110) {
                         candidates.push(tr);
                     }
                 }
@@ -4321,11 +4338,13 @@
                     pick.state = 'jump';
                     pick.jumpElapsed = 0;
                     pick.jumpDuration = 1.15 + Math.random() * 0.25;
-                    pick.peakHeight = 14.5 + Math.random() * 4.0;
+                    pick.peakHeight = 12.0 + Math.random() * 4.5;
                     pick.jumpStartS = pick.s;
                     pick.jumpEndS = pick.s + pick.dir * (24.0 + Math.random() * 10.0);
                     pick.jumpStartLat = pick.lat;
-                    pick.jumpEndLat = THREE.MathUtils.clamp(pick.lat + (Math.random() - 0.5) * 12.0, -28, 28);
+                    pick.jumpEndLat = THREE.MathUtils.clamp(pick.lat + (Math.random() - 0.5) * 16.0, -42, 42);
+                    if (pick.hitRacers) pick.hitRacers.clear();
+                    else pick.hitRacers = new Set();
                     const p0 = prof.getPoint(pick.s);
                     const wx = p0.x + pick.lat * p0.right.x;
                     const wz = p0.z + pick.lat * p0.right.z;
@@ -4357,11 +4376,16 @@
                     const wx1 = nextPt.x + tr.jumpEndLat * nextPt.right.x;
                     const wz1 = nextPt.z + tr.jumpEndLat * nextPt.right.z;
                     const yaw = Math.atan2(wx1 - wx0, wz1 - wz0);
+                    const pitch = -Math.atan2(vy, Math.max(1.0, horizSpd));
+                    const cosP = Math.cos(pitch);
+                    tr.fwdX = Math.sin(yaw) * cosP;
+                    tr.fwdY = -Math.sin(pitch);
+                    tr.fwdZ = Math.cos(yaw) * cosP;
 
                     const wx = pt.x + tr.lat * pt.right.x;
                     const wz = pt.z + tr.lat * pt.right.z;
                     tr.group.position.set(wx, y, wz);
-                    tr.group.rotation.set(-Math.atan2(vy, Math.max(1.0, horizSpd)), yaw, Math.sin(u * Math.PI) * 0.24);
+                    tr.group.rotation.set(pitch, yaw, Math.sin(u * Math.PI) * 0.24);
 
                     if (tr.mixer) {
                         if (tr.swimAction) tr.swimAction.timeScale = 2.4;
@@ -4371,6 +4395,7 @@
                     if (u >= 1.0) {
                         tr.state = 'swim';
                         tr.group.position.y = tr.depthY;
+                        if (tr.hitRacers) tr.hitRacers.clear();
                         if (this.waterFX) {
                             this.waterFX.spawnSplashBurst(wx, wz, 14, 1.25);
                             this.waterFX.spawnRipple(wx, wz, 3.4);
@@ -4383,7 +4408,7 @@
                     else if (tr.s > maxWin) tr.s -= span;
 
                     const weave = Math.sin(time * tr.weaveFreq + i * 1.4) * tr.weaveAmp;
-                    const newLat = THREE.MathUtils.clamp(tr.baseLat + weave, -28, 28);
+                    const newLat = THREE.MathUtils.clamp(tr.baseLat + weave, -36, 36);
                     const dLat = (newLat - tr.lat) / Math.max(0.008, dt);
                     tr.lat = newLat;
 
@@ -4394,7 +4419,11 @@
 
                     const vx = tr.dir * tr.speed * pt.tangent.x + dLat * pt.right.x;
                     const vz = tr.dir * tr.speed * pt.tangent.z + dLat * pt.right.z;
-                    tr.group.rotation.set(0, Math.atan2(vx, vz), 0);
+                    const swimYaw = Math.atan2(vx, vz);
+                    tr.fwdX = Math.sin(swimYaw);
+                    tr.fwdY = 0;
+                    tr.fwdZ = Math.cos(swimYaw);
+                    tr.group.rotation.set(0, swimYaw, 0);
 
                     if (tr.mixer) {
                         if (tr.swimAction) tr.swimAction.timeScale = 1.1 + tr.speed * 0.04;

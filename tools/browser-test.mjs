@@ -202,13 +202,39 @@ async function runBrowserTests() {
             sceneryCount: RiverWorld.sceneryGroup.children.length,
             benchMeshCount: RiverWorld.benchGroup ? RiverWorld.benchGroup.children.length : 0,
             benchInstances: RiverWorld.benchGroup ? RiverWorld.benchGroup.children.reduce((n, m) => n + (m.count || 0), 0) : 0,
+            benchScale: (RiverWorld.benchTransforms && RiverWorld.benchTransforms[0]) ? RiverWorld.benchTransforms[0].scale : 0,
+            phoneBoxHeight: (() => {
+                const g = RiverWorld.streetAssets && RiverWorld.streetAssets.phoneBox;
+                if (!g) return 0;
+                g.computeBoundingBox();
+                return g.boundingBox ? (g.boundingBox.max.y - g.boundingBox.min.y) : 0;
+            })(),
+            postBoxHeight: (() => {
+                const g = RiverWorld.streetAssets && RiverWorld.streetAssets.postBox;
+                if (!g) return 0;
+                g.computeBoundingBox();
+                return g.boundingBox ? (g.boundingBox.max.y - g.boundingBox.min.y) : 0;
+            })(),
             bridgesCount: RiverWorld.bridgesGroup.children.length,
             hazardsCount: activeHazards.length,
             hasWaterMesh: !!RiverWorld.waterMesh,
             hasLilyPad: activeHazards.some(h => h.type === 'lilypad'),
             hasReed: activeHazards.some(h => h.type === 'reed'),
+            lilyCount: activeHazards.filter(h => h.type === 'lilypad').length,
+            reedCount: activeHazards.filter(h => h.type === 'reed').length,
             rockCount: activeHazards.filter(h => h.type === 'rock').length,
             uniqueRockLanes: new Set(activeHazards.filter(h => h.type === 'rock').map(h => h.laneIdx)).size,
+            minRockHazardSep: (() => {
+                const rocks = activeHazards.filter(h => h.type === 'rock');
+                const others = activeHazards.filter(h => h.type !== 'rock');
+                let minD = Infinity;
+                for (const r of rocks) {
+                    for (const o of others) {
+                        minD = Math.min(minD, Math.hypot(r.laneX - o.laneX, r.z - o.z));
+                    }
+                }
+                return minD;
+            })(),
             troutCount: RiverWorld.troutItems ? RiverWorld.troutItems.length : 0,
             troutMixersCount: RiverWorld.troutItems ? RiverWorld.troutItems.filter(t => !!t.mixer).length : 0,
             rearCurveX780: RiverWorld.activeProfile ? Math.abs(RiverWorld.activeProfile.getPoint(-780).x) : 0,
@@ -220,7 +246,7 @@ async function runBrowserTests() {
                 posX: d.position.x, posZ: d.position.z, speed: d.currentSpeed
             }))
         })`);
-        console.log(`✓ READY: scenery=${preRaceAudit.sceneryCount} batches, benches=${preRaceAudit.benchMeshCount} meshes (${preRaceAudit.benchInstances} inst), bridges=${preRaceAudit.bridgesCount}, hazards=${preRaceAudit.hazardsCount}, rocks=${preRaceAudit.rockCount} (lanes=${preRaceAudit.uniqueRockLanes}), fish=${preRaceAudit.troutCount} (mixers=${preRaceAudit.troutMixersCount}), rearX(-780)=${preRaceAudit.rearCurveX780.toFixed(1)}, scale=${preRaceAudit.racerScale}`);
+        console.log(`✓ READY: scenery=${preRaceAudit.sceneryCount} batches, benches=${preRaceAudit.benchMeshCount} meshes (${preRaceAudit.benchInstances} inst, scale=${preRaceAudit.benchScale}), phoneH=${preRaceAudit.phoneBoxHeight.toFixed(1)}, postH=${preRaceAudit.postBoxHeight.toFixed(1)}, bridges=${preRaceAudit.bridgesCount}, hazards=${preRaceAudit.hazardsCount}, rocks=${preRaceAudit.rockCount} (lanes=${preRaceAudit.uniqueRockLanes}), lilies=${preRaceAudit.lilyCount}, reeds=${preRaceAudit.reedCount}, minRockSep=${preRaceAudit.minRockHazardSep.toFixed(1)}, fish=${preRaceAudit.troutCount} (mixers=${preRaceAudit.troutMixersCount}), rearX(-780)=${preRaceAudit.rearCurveX780.toFixed(1)}, scale=${preRaceAudit.racerScale}`);
         if (preRaceAudit.raceState !== 'READY') throw new Error(`Expected READY, got ${preRaceAudit.raceState}`);
         if (Math.abs(preRaceAudit.racerScale - 7.44) >= 0.01) throw new Error(`Expected racerScale 7.44, got ${preRaceAudit.racerScale}`);
         if (preRaceAudit.targetDuration !== 184) throw new Error(`Expected targetDuration 184, got ${preRaceAudit.targetDuration}`);
@@ -228,12 +254,24 @@ async function runBrowserTests() {
         if (preRaceAudit.benchMeshCount < 2 || preRaceAudit.benchInstances < 20) {
             throw new Error(`Expected >=2 bench GLB meshes & >=20 instances, got meshes=${preRaceAudit.benchMeshCount}, instances=${preRaceAudit.benchInstances}`);
         }
-        if (!preRaceAudit.hasLilyPad || !preRaceAudit.hasReed) throw new Error('Lily pad or river reed hazards missing');
-        if (preRaceAudit.rockCount !== 8 || preRaceAudit.uniqueRockLanes !== 8) {
-            throw new Error(`Expected 8 river rocks across 8 lanes, got rocks=${preRaceAudit.rockCount}, uniqueLanes=${preRaceAudit.uniqueRockLanes}`);
+        if (Math.abs(preRaceAudit.benchScale - 10.0) > 0.01) {
+            throw new Error(`Expected benchScale 10.0, got ${preRaceAudit.benchScale}`);
         }
-        if (preRaceAudit.troutCount < 12 || preRaceAudit.troutMixersCount !== preRaceAudit.troutCount) {
-            throw new Error(`Expected >=12 animated fish.glb mixers, got trout=${preRaceAudit.troutCount}, mixers=${preRaceAudit.troutMixersCount}`);
+        if (preRaceAudit.phoneBoxHeight < 28.0 || preRaceAudit.postBoxHeight < 17.5) {
+            throw new Error(`Expected 200% phoneBoxH>=28.0 & postBoxH>=17.5, got phoneH=${preRaceAudit.phoneBoxHeight}, postH=${preRaceAudit.postBoxHeight}`);
+        }
+        if (!preRaceAudit.hasLilyPad || !preRaceAudit.hasReed) throw new Error('Lily pad or river reed hazards missing');
+        if (preRaceAudit.rockCount !== 16 || preRaceAudit.uniqueRockLanes !== 8) {
+            throw new Error(`Expected 16 river rocks across 8 lanes, got rocks=${preRaceAudit.rockCount}, uniqueLanes=${preRaceAudit.uniqueRockLanes}`);
+        }
+        if (preRaceAudit.lilyCount < 12 || preRaceAudit.reedCount < 24) {
+            throw new Error(`Expected >=12 lily pads & >=24 reeds, got lilies=${preRaceAudit.lilyCount}, reeds=${preRaceAudit.reedCount}`);
+        }
+        if (preRaceAudit.minRockHazardSep < 18.0) {
+            throw new Error(`Rock overlapped another hazard: minRockHazardSep=${preRaceAudit.minRockHazardSep}`);
+        }
+        if (preRaceAudit.troutCount < 4 || preRaceAudit.troutCount > 7 || preRaceAudit.troutMixersCount !== preRaceAudit.troutCount) {
+            throw new Error(`Expected 4..7 animated fish.glb mixers, got trout=${preRaceAudit.troutCount}, mixers=${preRaceAudit.troutMixersCount}`);
         }
         if (preRaceAudit.rearCurveX780 <= 400 || preRaceAudit.startPointX0 >= 0.001) {
             throw new Error(`Unexpected rear river profile: rearX(-780)=${preRaceAudit.rearCurveX780}, x(0)=${preRaceAudit.startPointX0}`);
@@ -389,6 +427,97 @@ async function runBrowserTests() {
         }
         if (reedAndSmoothCheck.maxRotDelta >= 0.03) {
             throw new Error(`Duck rotational jitter too high: ${reedAndSmoothCheck.maxRotDelta}`);
+        }
+
+        const fishCollisionCheck = await page.evaluate(`(() => {
+            const prevState = raceState;
+            raceState = RACE_STATE.RACING;
+            const d0 = ducks[0];
+            const origStartX = d0.startX;
+            const fish = RiverWorld.troutItems[0];
+            RiverWorld.nextTroutJumpTime = 1e9;
+
+            // Place duck in clean start-reach water well ahead of hazards (minZ = 336)
+            d0.position.z = 120;
+            d0.laneX = -6.5;
+            d0.preferredX = -6.5;
+            d0.startX = -6.5;
+            d0.lateralVel = 0;
+            d0.bounceVelZ = 0;
+            d0.hopY = 0;
+            d0.hopVelY = 0;
+            d0.slowdownTimer = 0;
+            d0.slowdownMultiplier = 1.0;
+            d0.lastFishHitTime = -10;
+            d0.currentSpeed = d0.baseSpeed;
+
+            // 1. Verify underwater swimming fish does NOT hit duck
+            const ptSwim = getActiveTrackPoint(120);
+            fish.state = 'swim';
+            fish.s = 120;
+            fish.lat = -6.5;
+            fish.group.position.set(ptSwim.x + fish.lat * ptSwim.right.x, fish.depthY, ptSwim.z + fish.lat * ptSwim.right.z);
+            checkHazardCollisions(40.0);
+            const swimHitSlowed = d0.slowdownTimer > 0;
+
+            // 2. Verify jumping fish collides with duck -> knocks sideways, hops, slows temporarily
+            fish.state = 'jump';
+            fish.jumpElapsed = 0.0;
+            fish.jumpDuration = 1.2;
+            fish.peakHeight = 13.0;
+            fish.jumpStartS = 112;
+            fish.jumpEndS = 142;
+            fish.jumpStartLat = -7.5;
+            fish.jumpEndLat = -5.5;
+            if (fish.hitRacers) fish.hitRacers.clear();
+            else fish.hitRacers = new Set();
+
+            let maxLatShift = 0;
+            let maxHopY = 0;
+            let minSlowMult = 1.0;
+            for (let k = 0; k < 18; k++) {
+                const t = 41.0 + k * 0.05;
+                RiverWorld.updateTrout(0.05, 0.05, t, camera);
+                checkHazardCollisions(t);
+                d0.update(0.05, t);
+                maxLatShift = Math.max(maxLatShift, Math.abs(d0.laneX - (-6.5)));
+                maxHopY = Math.max(maxHopY, d0.hopY);
+                minSlowMult = Math.min(minSlowMult, d0.slowdownMultiplier);
+            }
+            const hitRegistered = (fish.hitRacers && fish.hitRacers.has(d0.id)) || d0.lastFishHitTime >= 40.5;
+            const prefShift = Math.abs(d0.preferredX - (-6.5));
+            const slowedSpeed = d0.currentSpeed;
+
+            // 3. Verify temporary slowdown recovers over clean water
+            fish.state = 'swim';
+            fish.s = -160;
+            for (let k = 0; k < 105; k++) {
+                const t = 42.0 + k * 0.05;
+                d0.update(0.05, t);
+            }
+            const recoveredMult = d0.slowdownMultiplier;
+            const recoveredSpeed = d0.currentSpeed;
+
+            // Clean restore
+            raceState = prevState;
+            d0.startX = origStartX;
+            RiverWorld.resetTroutPositions(RiverWorld.activeProfile);
+            for (const h of activeHazards) {
+                if (h.hitRacers) h.hitRacers.clear();
+                h.scattered = false;
+            }
+            resetRacersToStartGrid();
+            return { swimHitSlowed, hitRegistered, maxLatShift, prefShift, maxHopY, minSlowMult, slowedSpeed, recoveredMult, recoveredSpeed };
+        })()`);
+        console.log(`✓ Jumping Fish Collision verified: swimHit=${fishCollisionCheck.swimHitSlowed}, hit=${fishCollisionCheck.hitRegistered}, maxLatShift=${fishCollisionCheck.maxLatShift.toFixed(2)}, prefShift=${fishCollisionCheck.prefShift.toFixed(2)}, maxHopY=${fishCollisionCheck.maxHopY.toFixed(2)}, minMult=${fishCollisionCheck.minSlowMult.toFixed(2)}, recMult=${fishCollisionCheck.recoveredMult.toFixed(2)} (${fishCollisionCheck.slowedSpeed.toFixed(2)} -> ${fishCollisionCheck.recoveredSpeed.toFixed(2)})`);
+        if (fishCollisionCheck.swimHitSlowed) {
+            throw new Error(`Underwater fish should not hit ducks: ${JSON.stringify(fishCollisionCheck)}`);
+        }
+        if (!fishCollisionCheck.hitRegistered || fishCollisionCheck.maxLatShift <= 4.0 || fishCollisionCheck.prefShift <= 4.0 || fishCollisionCheck.maxHopY <= 0.1 || fishCollisionCheck.minSlowMult > 0.65) {
+            throw new Error(`Jumping fish collision/knockback failed: ${JSON.stringify(fishCollisionCheck)}`);
+        }
+        if (fishCollisionCheck.recoveredMult < 0.98 || fishCollisionCheck.recoveredSpeed <= fishCollisionCheck.slowedSpeed) {
+            throw new Error(`Fish slowdown failed to recover cleanly: ${JSON.stringify(fishCollisionCheck)}`);
         }
 
         // TEST 3: Start Race, Countdown hold, Full Race & Finish

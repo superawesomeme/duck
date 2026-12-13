@@ -402,6 +402,25 @@ function playReedSound(time) {
     }
 }
 
+let lastFishSoundTime = 0;
+function playFishHitSound(time) {
+    if (time !== undefined && time - lastFishSoundTime < 0.12) return;
+    if (time !== undefined) lastFishSoundTime = time;
+    const splashAudio = slimeAudioPool[slimePoolIndex];
+    slimePoolIndex = (slimePoolIndex + 1) % SLIME_POOL_SIZE;
+    splashAudio.currentTime = 0;
+    splashAudio.play().catch(() => {});
+    const bumpAudio = thudAudioPool[thudPoolIndex];
+    thudPoolIndex = (thudPoolIndex + 1) % THUD_POOL_SIZE;
+    bumpAudio.currentTime = 0;
+    bumpAudio.playbackRate = 0.88 + Math.random() * 0.16;
+    bumpAudio.play().catch(() => {});
+    if (typeof raceAudio !== 'undefined') {
+        raceAudio.playSplash(1.15);
+        raceAudio.playQuack(1.18);
+    }
+}
+
 // Web Audio Procedural Duck Quack & River Splash Synthesizer
 class RaceAudio {
     constructor() {
@@ -790,48 +809,54 @@ function generateTrackHazards(customSettings) {
 
     if (density === 'disabled') return;
 
-    const minZ = 0.10 * CONFIG.raceDistance;
-    const maxZ = 0.90 * CONFIG.raceDistance;
-    const minSeparation = 0.05 * CONFIG.raceDistance;
+    const minZ = 0.08 * CONFIG.raceDistance;
+    const maxZ = 0.91 * CONFIG.raceDistance;
 
-    let rockCount = 8;
-    let lilyCount = 3 + Math.floor(Math.random() * 4);
-    let reedCount = (3 + Math.floor(Math.random() * 4)) * 2;
+    let rockCount = 16;
+    let lilyCount = 12 + Math.floor(Math.random() * 5);
+    let reedCount = 24 + Math.floor(Math.random() * 7);
 
     if (density === 'low') {
-        rockCount = 4;
-        lilyCount = 1 + Math.floor(Math.random() * 2);
-        reedCount = 2 + Math.floor(Math.random() * 3);
+        rockCount = 8;
+        lilyCount = 6 + Math.floor(Math.random() * 3);
+        reedCount = 12 + Math.floor(Math.random() * 5);
     } else if (density === 'high') {
-        rockCount = 12;
-        lilyCount = 6 + Math.floor(Math.random() * 4);
-        reedCount = (5 + Math.floor(Math.random() * 4)) * 3;
+        rockCount = 24;
+        lilyCount = 18 + Math.floor(Math.random() * 7);
+        reedCount = 36 + Math.floor(Math.random() * 9);
     }
 
     const placedHazards = [];
     const laneSpacing = 13.0;
     const leftBound = -((CONFIG.racerCount - 1) * laneSpacing) / 2;
 
-    // 1. Fairly Distributed Impenetrable River Rocks (1 per lane in Normal mode)
-    const minRockZ = 0.13 * CONFIG.raceDistance;
-    const maxRockZ = 0.87 * CONFIG.raceDistance;
+    // 1. Fairly Distributed Impenetrable River Rocks (2 per lane in Normal mode)
+    const minRockZ = 0.09 * CONFIG.raceDistance;
+    const maxRockZ = 0.90 * CONFIG.raceDistance;
     const bandWidth = (maxRockZ - minRockZ) / Math.max(1, rockCount);
     const bridges = (typeof RiverWorld.getBridgePositions === 'function') ? RiverWorld.getBridgePositions() : [1150, 2550, 4420];
     let rockLanePool = [];
+    let lastRockLane = -1;
 
     for (let i = 0; i < rockCount; i++) {
         if (rockLanePool.length === 0) {
             rockLanePool = Array.from({ length: CONFIG.racerCount }, (_, idx) => idx).sort(() => Math.random() - 0.5);
+            if (rockLanePool.length > 1 && rockLanePool[rockLanePool.length - 1] === lastRockLane) {
+                const tmp = rockLanePool[0];
+                rockLanePool[0] = rockLanePool[rockLanePool.length - 1];
+                rockLanePool[rockLanePool.length - 1] = tmp;
+            }
         }
         const laneIdx = rockLanePool.pop();
+        lastRockLane = laneIdx;
         const x = THREE.MathUtils.clamp(
             leftBound + (laneIdx * laneSpacing) + (Math.random() - 0.5) * 2.8,
             -45.5, 45.5
         );
         let z = minRockZ + (i + 0.22 + Math.random() * 0.56) * bandWidth;
         for (let b = 0; b < bridges.length; b++) {
-            if (Math.abs(z - bridges[b]) < 22) {
-                z = THREE.MathUtils.clamp(z + (z >= bridges[b] ? 24 : -24), minRockZ, maxRockZ);
+            if (Math.abs(z - bridges[b]) < 26) {
+                z = THREE.MathUtils.clamp(z + (z >= bridges[b] ? 28 : -28), minRockZ, maxRockZ);
             }
         }
         placedHazards.push({ x, z, isRock: true });
@@ -874,19 +899,33 @@ function generateTrackHazards(customSettings) {
 
     function pickValidPlacement() {
         const x = pickLaneX();
-        for (let sepScale = 1.0; sepScale >= 0.7; sepScale *= 0.9) {
-            for (let attempts = 0; attempts < 400; attempts++) {
+        for (const sepScale of [1.0, 0.85, 0.70, 0.55]) {
+            for (let attempts = 0; attempts < 300; attempts++) {
                 const candidateZ = minZ + Math.random() * (maxZ - minZ);
                 const tooClose = placedHazards.some(h => {
-                    const sameLane = Math.abs(x - h.x) < 18.0;
-                    const baseReq = sameLane ? (minSeparation * sepScale) : 65.0;
-                    const requiredSep = h.isRock ? Math.max(85.0, baseReq) : baseReq;
-                    return Math.abs(candidateZ - h.z) < requiredSep;
+                    const dx = Math.abs(x - h.x);
+                    const dz = Math.abs(candidateZ - h.z);
+                    if (h.isRock) {
+                        if (dx < 22.0) return dz < 58.0 * sepScale;
+                        return dz < 18.0;
+                    }
+                    if (dx < 16.0) return dz < 95.0 * sepScale;
+                    if (dx < 26.0) return dz < 26.0 * sepScale;
+                    return dz < 10.0;
                 });
                 if (!tooClose) {
                     placedHazards.push({ x, z: candidateZ });
                     return { x, z: candidateZ };
                 }
+            }
+        }
+        // Hard 2D non-overlap fallback
+        for (let attempts = 0; attempts < 200; attempts++) {
+            const candidateZ = minZ + Math.random() * (maxZ - minZ);
+            const overlaps = placedHazards.some(h => Math.hypot(x - h.x, candidateZ - h.z) < (h.isRock ? 22.0 : 16.0));
+            if (!overlaps) {
+                placedHazards.push({ x, z: candidateZ });
+                return { x, z: candidateZ };
             }
         }
         const candidateZ = minZ + Math.random() * (maxZ - minZ);
@@ -1090,6 +1129,85 @@ function checkHazardCollisions(time) {
                         st.bendX = Math.sin(ang) * (0.95 + Math.random() * 0.40);
                         st.bendZ = -Math.cos(ang) * (0.95 + Math.random() * 0.40);
                     }
+                }
+            }
+        }
+    }
+    checkFishCollisions(time);
+}
+
+function checkFishCollisions(time) {
+    if (raceState !== RACE_STATE.RACING || !RiverWorld || !Array.isArray(RiverWorld.troutItems) || RiverWorld.troutItems.length === 0) return;
+
+    for (let f = 0; f < RiverWorld.troutItems.length; f++) {
+        const tr = RiverWorld.troutItems[f];
+        if (!tr || tr.state !== 'jump' || !tr.group) continue;
+        if (!tr.hitRacers) tr.hitRacers = new Set();
+
+        const cx = tr.group.position.x;
+        const cy = tr.group.position.y;
+        const cz = tr.group.position.z;
+        const halfLen = (tr.scale || 16.5) * 0.36;
+        if (cy + halfLen < -2.2 || cy - halfLen > 12.0) continue;
+
+        const fx = tr.fwdX || 0;
+        const fy = tr.fwdY || 0;
+        const fz = tr.fwdZ || 1;
+
+        for (let i = 0; i < racers.length; i++) {
+            const racer = racers[i];
+            if (racer.finished || tr.hitRacers.has(racer.id)) continue;
+            if (time - (racer.lastFishHitTime || -10) < 0.65) continue;
+            if (Math.abs(racer.position.z - tr.s) > 26.0) continue;
+
+            const dPt = getActiveTrackPoint(racer.position.z);
+            const duckWX = dPt.x + racer.laneX * dPt.right.x;
+            const duckWZ = dPt.z + racer.laneX * dPt.right.z;
+            const duckWY = 3.6 + (racer.hopY || 0);
+
+            const dx = duckWX - cx;
+            const dy = duckWY - cy;
+            const dz = duckWZ - cz;
+            const proj = THREE.MathUtils.clamp(dx * fx + dy * fy + dz * fz, -halfLen, halfLen);
+            const closestY = cy + proj * fy;
+            if (closestY < -1.8) continue;
+
+            const rx = dx - proj * fx;
+            const ry = dy - proj * fy;
+            const rz = dz - proj * fz;
+            const horizNormSq = (rx * rx + rz * rz) / (6.8 * 6.8);
+            const vertNormSq = (ry * ry) / (5.8 * 5.8);
+
+            if (horizNormSq + vertNormSq < 1.0) {
+                tr.hitRacers.add(racer.id);
+                racer.lastFishHitTime = time;
+
+                const latDiff = racer.laneX - tr.lat;
+                let side;
+                if (Math.abs(latDiff) > 0.75) {
+                    side = Math.sign(latDiff);
+                } else {
+                    const jumpLatDelta = (tr.jumpEndLat || 0) - (tr.jumpStartLat || 0);
+                    side = Math.abs(jumpLatDelta) > 0.5
+                        ? Math.sign(jumpLatDelta)
+                        : (racer.laneX >= 0 ? -1 : 1);
+                }
+                if (Math.abs(racer.laneX + side * 11.0) > 48.5) {
+                    side = -Math.sign(racer.laneX || side || 1);
+                }
+
+                racer.lateralVel = (racer.lateralVel || 0) + side * (11.5 + Math.random() * 2.5);
+                racer.swerveVelX = side * (6.5 + Math.random() * 2.0);
+                racer.preferredX = THREE.MathUtils.clamp(racer.laneX + side * 10.5, -47.0, 47.0);
+                racer.bounceVelZ = -(racer.baseSpeed * 0.28);
+                racer.triggerRubberBounce(1.2, side);
+                racer.hopVelY = Math.max(racer.hopVelY, 3.4);
+                racer.applySlowdown(0.60, 4.5);
+
+                playFishHitSound(time);
+                if (RiverWorld.waterFX) {
+                    RiverWorld.waterFX.spawnSplashBurst(duckWX, duckWZ, 18, 1.35);
+                    RiverWorld.waterFX.spawnRipple(duckWX, duckWZ, 3.2);
                 }
             }
         }
@@ -1514,6 +1632,7 @@ class Duck {
         this.swerveDuration = 0;
         this.lastCollisionTime = -10;
         this.lastRockHitTime = -10;
+        this.lastFishHitTime = -10;
 
         this.slowdownMultiplier = 1.0;
         this.slowdownBaseMultiplier = 1.0;
@@ -1641,6 +1760,7 @@ class Duck {
         this.swerveDuration = 0;
         this.lastCollisionTime = -10;
         this.lastRockHitTime = -10;
+        this.lastFishHitTime = -10;
 
         this.slowdownMultiplier = 1.0;
         this.slowdownBaseMultiplier = 1.0;
