@@ -18,7 +18,7 @@ const MIME_TYPES = {
     '.jpg': 'image/jpeg',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
-    '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg', '.webp': 'image/webp'
+    '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.webp': 'image/webp'
 };
 
 function createStaticServer() {

@@ -197,21 +197,31 @@ async function runBrowserTests() {
         const preRaceAudit = await page.evaluate(`({
             raceState,
             racerScale: CONFIG.racerScale,
+            targetDuration: CONFIG.targetDuration,
             sceneryCount: RiverWorld.sceneryGroup.children.length,
             bridgesCount: RiverWorld.bridgesGroup.children.length,
             hazardsCount: activeHazards.length,
             hasWaterMesh: !!RiverWorld.waterMesh,
             hasLilyPad: activeHazards.some(h => h.type === 'lilypad'),
             hasReed: activeHazards.some(h => h.type === 'reed'),
+            rockCount: activeHazards.filter(h => h.type === 'rock').length,
+            uniqueRockLanes: new Set(activeHazards.filter(h => h.type === 'rock').map(h => h.laneIdx)).size,
+            troutCount: RiverWorld.troutItems ? RiverWorld.troutItems.length : 0,
             racers: ducks.map(d => ({
                 id: d.id, name: d.name, usingGLB: d.usingGLB,
                 posX: d.position.x, posZ: d.position.z, speed: d.currentSpeed
             }))
         })`);
-        console.log(`✓ READY: scenery=${preRaceAudit.sceneryCount} batches, bridges=${preRaceAudit.bridgesCount}, hazards=${preRaceAudit.hazardsCount}`);
+        console.log(`✓ READY: scenery=${preRaceAudit.sceneryCount} batches, bridges=${preRaceAudit.bridgesCount}, hazards=${preRaceAudit.hazardsCount}, rocks=${preRaceAudit.rockCount} (lanes=${preRaceAudit.uniqueRockLanes}), trout=${preRaceAudit.troutCount}, scale=${preRaceAudit.racerScale}, targetDur=${preRaceAudit.targetDuration}`);
         if (preRaceAudit.raceState !== 'READY') throw new Error(`Expected READY, got ${preRaceAudit.raceState}`);
+        if (Math.abs(preRaceAudit.racerScale - 7.44) >= 0.01) throw new Error(`Expected racerScale 7.44, got ${preRaceAudit.racerScale}`);
+        if (preRaceAudit.targetDuration !== 184) throw new Error(`Expected targetDuration 184, got ${preRaceAudit.targetDuration}`);
         if (!preRaceAudit.hasWaterMesh || preRaceAudit.bridgesCount !== 3) throw new Error('River water or 3 bridges missing');
         if (!preRaceAudit.hasLilyPad || !preRaceAudit.hasReed) throw new Error('Lily pad or river reed hazards missing');
+        if (preRaceAudit.rockCount !== 8 || preRaceAudit.uniqueRockLanes !== 8) {
+            throw new Error(`Expected 8 river rocks across 8 lanes, got rocks=${preRaceAudit.rockCount}, uniqueLanes=${preRaceAudit.uniqueRockLanes}`);
+        }
+        if (preRaceAudit.troutCount < 12) throw new Error(`Expected >=12 rainbow trout, got ${preRaceAudit.troutCount}`);
         for (let i = 0; i < preRaceAudit.racers.length; i++) {
             const r = preRaceAudit.racers[i];
             if (!r.usingGLB) throw new Error(`Duck #${r.id} is NOT using GLB`);
@@ -221,6 +231,51 @@ async function runBrowserTests() {
             }
         }
         if (networkErrors.length > 0) throw new Error(`Network errors: ${JSON.stringify(networkErrors)}`);
+
+        const rockDeflection = await page.evaluate(`(() => {
+            const prevState = raceState;
+            raceState = RACE_STATE.RACING;
+            const r0 = activeHazards.find(h => h.type === 'rock');
+            const d = ducks[0];
+            d.position.z = r0.z - 16.0;
+            d.laneX = r0.laneX;
+            d.preferredX = r0.laneX;
+            d.startX = r0.laneX;
+            d.lateralVel = 0;
+            d.bounceVelZ = 0;
+            d.slowdownTimer = 0;
+            d.lastRockHitTime = -10;
+            d.currentSpeed = d.baseSpeed;
+            let minDistToRock = Infinity;
+            let maxLatShift = 0;
+            for (let k = 0; k < 45; k++) {
+                d.update(0.05, 20 + k * 0.05);
+                minDistToRock = Math.min(minDistToRock, Math.hypot(d.laneX - r0.laneX, d.position.z - r0.z));
+                maxLatShift = Math.max(maxLatShift, Math.abs(d.laneX - r0.laneX));
+            }
+            const res = {
+                minDistToRock,
+                rockRadius: r0.radius,
+                maxLatShift,
+                prefShift: Math.abs(d.preferredX - r0.laneX),
+                hitSlowdown: d.slowdownTimer > 0,
+                passedRock: d.position.z > r0.z
+            };
+            raceState = prevState;
+            for (const h of activeHazards) {
+                if (h.hitRacers) h.hitRacers.clear();
+                h.scattered = false;
+            }
+            resetRacersToStartGrid();
+            return res;
+        })()`);
+        console.log(`✓ Rock Collision & Deflection verified: minDist=${rockDeflection.minDistToRock.toFixed(2)} (rockR=${rockDeflection.rockRadius.toFixed(2)}), maxLatShift=${rockDeflection.maxLatShift.toFixed(2)}, prefShift=${rockDeflection.prefShift.toFixed(2)}, slowed=${rockDeflection.hitSlowdown}, passed=${rockDeflection.passedRock}`);
+        if (rockDeflection.minDistToRock < rockDeflection.rockRadius + 4.5) {
+            throw new Error(`Duck penetrated rock: minDist=${rockDeflection.minDistToRock} < rockR+4.5=${rockDeflection.rockRadius + 4.5}`);
+        }
+        if (rockDeflection.maxLatShift <= 4.0 || rockDeflection.prefShift <= 4.0 || !rockDeflection.hitSlowdown || !rockDeflection.passedRock) {
+            throw new Error(`Rock deflection assertion failed: ${JSON.stringify(rockDeflection)}`);
+        }
 
         // TEST 3: Start Race, Countdown hold, Full Race & Finish
         console.log('\nTEST PHASE 3: Countdown Hold & Full Race...');
@@ -241,11 +296,11 @@ async function runBrowserTests() {
             const cd = document.getElementById('countdown-overlay');
             if (cd) { cd.innerHTML = ''; cd.style.display = 'none'; }
             setRaceState(RACE_STATE.RACING);
-            gameSpeed = 20.0;
+            gameSpeed = 80.0;
         `);
 
         let raceFinished = false;
-        for (let i = 0; i < 180; i++) {
+        for (let i = 0; i < 240; i++) {
             await delay(500);
             const ended = await page.evaluate('raceEnded');
             if (ended) { raceFinished = true; break; }

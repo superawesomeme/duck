@@ -8,21 +8,23 @@ Developed for Picket Piece Social Club, **Quacky Races** is a real-time 3D WebGL
 
 ## Key Features & Assets
 
-* **8 Racing Duck Models (`models/*-duck.glb`)**: Red, Orange, Yellow, Green, Blue, Purple, Grey, and White Draco-compressed WebP PBR duck racers with glossy goggles and checkered racing gear, floating buoyantly with trailing V-wake foam and ripples.
+* **8 Racing Duck Models (`models/*-duck.glb`)**: Red, Orange, Yellow, Green, Blue, Purple, Grey, and White Draco-compressed WebP PBR duck racers (`racerScale = 7.44`, 184s race pace) with glossy goggles, checkered racing gear, organic fluid lane-free drift, elastic rubber bounce, V-chevron wakes, concentric ripples, and paddle splash droplets.
 * **Modern WebGL 2 Engine (`index.html`, `script.js`, `river-world.js`)**:
   * **Three.js `r180` + AgX Daylight Grading**: ESM importmap with `SRGBColorSpace` output, `AgXToneMapping`, and `±340m` valley shadow frustum.
-  * **Translucent Reflective Water & Caustic Riverbed Shaders**: Normal-mapped dual-layer animated water (`water-normal.jpg`) with Schlick Fresnel sky/cloud reflection, sun glints, bank foam, and depth-based translucency revealing an animated sunlight-caustic pebble riverbed (`riverbed-pebbles.jpg`) with submerged boulders below.
-  * **Sky Dome Shader & PMREM IBL**: Smooth sky gradient with sun disc & Mie halo plus runtime PMREM environment map for glossy reflection on duck goggles, chrome statues, and water.
+  * **Translucent Voronoi Water & Caustic Riverbed Shaders**: Large-scale dual-layer animated water (`water-normal.jpg`) with Voronoi shimmer, Schlick Fresnel sky reflection, sun glints, bank foam, and high translucency (`0.24–0.46`) revealing an animated 2-octave Voronoi caustic pebble riverbed (`riverbed-pebbles.jpg`) with deep river pebbles and swaying aquatic weeds below.
+  * **Sky Dome Shader & PMREM IBL**: Smooth sky gradient with sun disc & Mie solar halo plus runtime PMREM environment map with aqua water bounce for glossy reflection on duck goggles, rainbow trout, chrome statues, and water.
 * **Scaled British Village, Roads & Special Zones**:
   * **5 Architectural House Archetypes (78–92m)**: Grand brick terrace rows, cream-over-brick cross-gable houses with iron railings, detached brick homes with dormers & garages, buttercup dormer cottages, and slate/sage houses textured with 512×512 seamless maps and tangent-space normal maps (`images/textures/`), crisp sash windows, panelled doors, and road-connected driveways.
   * **Roads, Moving Traffic & Street Furniture**: 2-lane British tarmac roads (`asphalt-road.jpg`) connecting bridge junctions, arching street lights, zebra crossings with Belisha beacons, staggered Red/Amber/Green traffic lights, traffic cones, K6 red telephone & post boxes, and 44 moving low-poly British vehicles.
   * **Residential Countryside + Special Zones**: Natural English meadow grass & craggy cliff strata, 90–160m multi-lobe oaks & conifers, unobstructed sponsor hoardings, Silver Low-Poly Dormouse Statue Plaza, two colorful Village Playgrounds, a striped Football Pitch with goalposts & floodlights, and the Quack Industrial Park with warehouses, shipping containers, trucks, forklifts & water tower.
   * **Cotswold Stone Arch Bridges**: 3 normal-mapped arched bridges spanning the river (`z = 1150, 2550, 4420`) with heritage bridge lamps, tarmac junctions, and automatic camera clearance.
   * **8 Unique River Courses (`tracks.js`)**: Smooth C2-continuous meandering river courses from *Picket Piece Paddle* to *Picket Piece Quack Cup*.
-* **River Hazards & Wildlife**:
-  * **Lily Pad Clusters**: Notched pads with lotus blossoms floating on the waves; slow ducks (`70%`) with dip animation and water splashes.
+* **River Hazards, Wildlife & Audio**:
+  * **River Rocks (`models/rocks.glb`)**: 8 emergent, impenetrable river boulders fairly distributed 1 per lane with animated water-contact foam collars that deflect ducks around them with rubbery bounce and speed slowdown.
+  * **Lily Pad Clusters**: Notched pads with meniscus rings and lotus blossoms floating on the waves; slow ducks (`70%`) with dip animation and water splashes.
   * **River Reeds & Bulrushes**: Gently swaying reed stalks with velvet cattails; part dramatically when hit (`85%` slowdown) with flying splash droplets.
-  * **British Pigeons**: Flocks of articulated low-poly pigeons swooping across the river valley along dynamic camera-relative flight paths.
+  * **Rainbow Trout (`models/rainbow-trout.glb`) & British Pigeons**: 18 pooled iridescent rainbow trout swimming visibly beneath the translucent water and occasionally breaching with splash bursts, alongside swooping low-poly British pigeons.
+  * **Ogg Vorbis Audio & Duck Favicons**: Native `.ogg` SFX suite (`start.ogg`, `winner.ogg`, `river-loop.ogg`, `splash.ogg`, `rock-bump.ogg`, `reeds.ogg`, `duck-bump.ogg`) and bespoke racing-duck favicon icons (`images/icons/`).
 * **Dual-Screen Tote Controller (`admin.html`)**: Live tote ticket math, dividend rounding, CSV & XLSX ledger export, custom event rosters, and real-time BroadcastChannel sync with the projector screen (`index.html`).
 
 ---

@@ -5,9 +5,9 @@ const CONFIG = {
     racerCount: 8,
     duckCount: 8,
     raceDistance: 4200,
-    targetDuration: 92,
+    targetDuration: 184,
     roadWidth: 120,
-    racerScale: 6.2
+    racerScale: 7.44
 };
 
 // Explicit Race State Machine
@@ -219,18 +219,18 @@ function setRaceState(nextState) {
 // ============================================
 // RIVER & REGATTA AUDIO SETUP
 // ============================================
-const sfxRace = new Audio('audio/river_looped.mp3');
+const sfxRace = new Audio('audio/river-loop.ogg');
 sfxRace.loop = true;
 sfxRace.volume = 0;
 
-const sfxEngine = new Audio('audio/river_looped.mp3');
+const sfxEngine = new Audio('audio/river-loop.ogg');
 sfxEngine.loop = true;
 sfxEngine.volume = 0.55;
 
-const sfxStart = new Audio('audio/start.mp3');
+const sfxStart = new Audio('audio/start.ogg');
 sfxStart.volume = 1.0;
 
-const sfxWinner = new Audio('audio/winner.mp3');
+const sfxWinner = new Audio('audio/winner.ogg');
 sfxWinner.volume = 1.0;
 
 let currentEngineVolumeFactor = 1.0;
@@ -278,13 +278,16 @@ function applyAudioSettings(customSettings) {
     currentAnnouncerVolumeFactor = (Math.max(0, Math.min(100, annPct)) / 100) * muteFactor;
 
     if (Array.isArray(thudAudioPool)) {
-        thudAudioPool.forEach(a => { a.volume = 0.70 * currentImpactVolumeFactor; });
+        thudAudioPool.forEach(a => { a.volume = 0.72 * currentImpactVolumeFactor; });
+    }
+    if (Array.isArray(rockAudioPool)) {
+        rockAudioPool.forEach(a => { a.volume = 0.80 * currentImpactVolumeFactor; });
     }
     if (Array.isArray(slimeAudioPool)) {
         slimeAudioPool.forEach(a => { a.volume = 0.75 * currentImpactVolumeFactor; });
     }
     if (Array.isArray(leafAudioPool)) {
-        leafAudioPool.forEach(a => { a.volume = 0.85 * currentImpactVolumeFactor; });
+        leafAudioPool.forEach(a => { a.volume = 0.82 * currentImpactVolumeFactor; });
     }
     if (sfxEngine) sfxEngine.volume = 0.55 * currentEngineVolumeFactor;
     if (sfxStart) sfxStart.volume = 1.0 * currentAnnouncerVolumeFactor;
@@ -314,8 +317,8 @@ function applySimulationSettings(customSettings) {
 
 const THUD_POOL_SIZE = 6;
 const thudAudioPool = Array.from({ length: THUD_POOL_SIZE }, () => {
-    const a = new Audio('audio/thud.ogg');
-    a.volume = 0.70;
+    const a = new Audio('audio/duck-bump.ogg');
+    a.volume = 0.72;
     return a;
 });
 let thudPoolIndex = 0;
@@ -327,13 +330,37 @@ function playThudSound(time) {
     const audio = thudAudioPool[thudPoolIndex];
     thudPoolIndex = (thudPoolIndex + 1) % THUD_POOL_SIZE;
     audio.currentTime = 0;
+    audio.playbackRate = 0.92 + Math.random() * 0.16;
     audio.play().catch(() => {});
     if (typeof raceAudio !== 'undefined') raceAudio.playQuack(0.9 + Math.random() * 0.25);
 }
 
-const SLIME_POOL_SIZE = 4;
+const ROCK_POOL_SIZE = 4;
+const rockAudioPool = Array.from({ length: ROCK_POOL_SIZE }, () => {
+    const a = new Audio('audio/rock-bump.ogg');
+    a.volume = 0.80;
+    return a;
+});
+let rockPoolIndex = 0;
+let lastRockSoundTime = 0;
+
+function playRockSound(time) {
+    if (time !== undefined && time - lastRockSoundTime < 0.10) return;
+    if (time !== undefined) lastRockSoundTime = time;
+    const audio = rockAudioPool[rockPoolIndex];
+    rockPoolIndex = (rockPoolIndex + 1) % ROCK_POOL_SIZE;
+    audio.currentTime = 0;
+    audio.playbackRate = 0.93 + Math.random() * 0.14;
+    audio.play().catch(() => {});
+    if (typeof raceAudio !== 'undefined') {
+        raceAudio.playSplash(0.85);
+        raceAudio.playQuack(0.84);
+    }
+}
+
+const SLIME_POOL_SIZE = 5;
 const slimeAudioPool = Array.from({ length: SLIME_POOL_SIZE }, () => {
-    const a = new Audio('audio/slime.ogg');
+    const a = new Audio('audio/splash.ogg');
     a.volume = 0.75;
     return a;
 });
@@ -355,8 +382,8 @@ function playSplashSound(time) {
 
 const LEAF_POOL_SIZE = 4;
 const leafAudioPool = Array.from({ length: LEAF_POOL_SIZE }, () => {
-    const a = new Audio('audio/leaves.ogg');
-    a.volume = 0.85;
+    const a = new Audio('audio/reeds.ogg');
+    a.volume = 0.82;
     return a;
 });
 let leafPoolIndex = 0;
@@ -493,6 +520,15 @@ class RaceAudio {
     }
 }
 const raceAudio = new RaceAudio();
+window.onTroutSplash = (wx, wz, intensity) => {
+    if (typeof camera !== 'undefined' && camera && currentImpactVolumeFactor > 0) {
+        const dx = camera.position.x - wx;
+        const dz = camera.position.z - wz;
+        if (dx * dx + camera.position.y * camera.position.y + dz * dz < 19600) {
+            raceAudio.playSplash(intensity * 0.55);
+        }
+    }
+};
 
 applyAudioSettings();
 applySimulationSettings();
@@ -725,10 +761,15 @@ if (typeof broadcastChannel !== 'undefined') {
 }
 
 // ============================================
-// RIVER HAZARDS (LILY PADS & RIVER REEDS)
+// RIVER HAZARDS (RIVER ROCKS, LILY PADS & REEDS)
 // ============================================
 function generateTrackHazards(customSettings) {
     if (!isSceneInitialized || !hazardsGroup) return;
+    for (let i = 0; i < activeHazards.length; i++) {
+        if (activeHazards[i].collar && activeHazards[i].collar.material) {
+            activeHazards[i].collar.material.dispose();
+        }
+    }
     hazardsGroup.clear();
     activeHazards = [];
     window.activeHazards = activeHazards;
@@ -744,13 +785,16 @@ function generateTrackHazards(customSettings) {
     const maxZ = 0.90 * CONFIG.raceDistance;
     const minSeparation = 0.05 * CONFIG.raceDistance;
 
+    let rockCount = 8;
     let lilyCount = 3 + Math.floor(Math.random() * 4);
     let reedCount = (3 + Math.floor(Math.random() * 4)) * 2;
 
     if (density === 'low') {
+        rockCount = 4;
         lilyCount = 1 + Math.floor(Math.random() * 2);
         reedCount = 2 + Math.floor(Math.random() * 3);
     } else if (density === 'high') {
+        rockCount = 12;
         lilyCount = 6 + Math.floor(Math.random() * 4);
         reedCount = (5 + Math.floor(Math.random() * 4)) * 3;
     }
@@ -758,8 +802,59 @@ function generateTrackHazards(customSettings) {
     const placedHazards = [];
     const laneSpacing = 13.0;
     const leftBound = -((CONFIG.racerCount - 1) * laneSpacing) / 2;
-    let lanePool = [];
 
+    // 1. Fairly Distributed Impenetrable River Rocks (1 per lane in Normal mode)
+    const minRockZ = 0.13 * CONFIG.raceDistance;
+    const maxRockZ = 0.87 * CONFIG.raceDistance;
+    const bandWidth = (maxRockZ - minRockZ) / Math.max(1, rockCount);
+    const bridges = (typeof RiverWorld.getBridgePositions === 'function') ? RiverWorld.getBridgePositions() : [1150, 2550, 4420];
+    let rockLanePool = [];
+
+    for (let i = 0; i < rockCount; i++) {
+        if (rockLanePool.length === 0) {
+            rockLanePool = Array.from({ length: CONFIG.racerCount }, (_, idx) => idx).sort(() => Math.random() - 0.5);
+        }
+        const laneIdx = rockLanePool.pop();
+        const x = THREE.MathUtils.clamp(
+            leftBound + (laneIdx * laneSpacing) + (Math.random() - 0.5) * 2.8,
+            -45.5, 45.5
+        );
+        let z = minRockZ + (i + 0.22 + Math.random() * 0.56) * bandWidth;
+        for (let b = 0; b < bridges.length; b++) {
+            if (Math.abs(z - bridges[b]) < 22) {
+                z = THREE.MathUtils.clamp(z + (z >= bridges[b] ? 24 : -24), minRockZ, maxRockZ);
+            }
+        }
+        placedHazards.push({ x, z, isRock: true });
+
+        const pt = getActiveTrackPoint(z);
+        const worldX = pt.x + x * pt.right.x;
+        const worldZ = pt.z + x * pt.right.z;
+
+        const rockGroup = RiverWorld.cloneRockHazard(i);
+        const rockScale = 3.6 + Math.random() * 0.8;
+        rockGroup.scale.setScalar(rockScale);
+        rockGroup.position.set(worldX, -0.35, worldZ);
+        rockGroup.rotation.y = pt.heading + Math.random() * Math.PI * 2;
+        hazardsGroup.add(rockGroup);
+
+        const physRadius = 4.4 + (rockScale - 3.6) * 0.8;
+        activeHazards.push({
+            type: 'rock',
+            id: 'rock_' + i + '_' + Math.random().toString(36).substr(2, 4),
+            mesh: rockGroup,
+            collar: rockGroup.userData.collar || null,
+            laneIdx,
+            laneX: x,
+            z,
+            worldX,
+            worldZ,
+            radius: physRadius,
+            hitTime: -10
+        });
+    }
+
+    let lanePool = [];
     function pickLaneX() {
         if (lanePool.length === 0) {
             lanePool = Array.from({ length: CONFIG.racerCount }, (_, idx) => idx).sort(() => Math.random() - 0.5);
@@ -775,7 +870,8 @@ function generateTrackHazards(customSettings) {
                 const candidateZ = minZ + Math.random() * (maxZ - minZ);
                 const tooClose = placedHazards.some(h => {
                     const sameLane = Math.abs(x - h.x) < 18.0;
-                    const requiredSep = sameLane ? (minSeparation * sepScale) : 65.0;
+                    const baseReq = sameLane ? (minSeparation * sepScale) : 65.0;
+                    const requiredSep = h.isRock ? Math.max(85.0, baseReq) : baseReq;
                     return Math.abs(candidateZ - h.z) < requiredSep;
                 });
                 if (!tooClose) {
@@ -789,7 +885,7 @@ function generateTrackHazards(customSettings) {
         return { x, z: candidateZ };
     }
 
-    // 1. Lily Pad Clusters (replaces Slime)
+    // 2. Lily Pad Clusters
     for (let i = 0; i < lilyCount; i++) {
         const placement = pickValidPlacement();
         const pt = getActiveTrackPoint(placement.z);
@@ -818,7 +914,7 @@ function generateTrackHazards(customSettings) {
         });
     }
 
-    // 2. River Reed / Bulrush Clusters (replaces Leaf Piles)
+    // 3. River Reed / Bulrush Clusters
     for (let i = 0; i < reedCount; i++) {
         const placement = pickValidPlacement();
         const pt = getActiveTrackPoint(placement.z);
@@ -848,6 +944,89 @@ function generateTrackHazards(customSettings) {
     }
 }
 
+function resolveRockObstacleForDuck(duck, prevLaneX, prevZ, delta, time) {
+    if (raceState !== RACE_STATE.RACING || !activeHazards || activeHazards.length === 0) return;
+
+    const duckR = 4.9;
+    for (let h = 0; h < activeHazards.length; h++) {
+        const hazard = activeHazards[h];
+        if (hazard.type !== 'rock') continue;
+
+        const minDist = hazard.radius + duckR;
+        if (Math.min(prevZ, duck.position.z) > hazard.z + minDist + 4 || Math.max(prevZ, duck.position.z) < hazard.z - minDist - 4) {
+            continue;
+        }
+
+        const segX = duck.laneX - prevLaneX;
+        const segZ = duck.position.z - prevZ;
+        const segLenSq = segX * segX + segZ * segZ;
+        let tSeg = 1.0;
+        if (segLenSq > 1e-6) {
+            tSeg = THREE.MathUtils.clamp(((hazard.laneX - prevLaneX) * segX + (hazard.z - prevZ) * segZ) / segLenSq, 0, 1);
+        }
+        const cx = prevLaneX + segX * tSeg;
+        const cz = prevZ + segZ * tSeg;
+        let dx = cx - hazard.laneX;
+        let dz = cz - hazard.z;
+        const distSq = dx * dx + dz * dz;
+
+        const endDx = duck.laneX - hazard.laneX;
+        const endDz = duck.position.z - hazard.z;
+        const endDistSq = endDx * endDx + endDz * endDz;
+
+        if (distSq < minDist * minDist || endDistSq < minDist * minDist) {
+            if (endDistSq < distSq) {
+                dx = endDx;
+                dz = endDz;
+            }
+            let side = Math.abs(dx) > 0.65
+                ? Math.sign(dx)
+                : (hazard.laneX > 0 ? -1 : (hazard.laneX < 0 ? 1 : (duck.id % 2 === 0 ? 1 : -1)));
+            if (Math.abs(hazard.laneX + side * (minDist + 1.5)) > 50.0) {
+                side = -Math.sign(hazard.laneX || 1);
+            }
+
+            const tunneledPast = (prevZ <= hazard.z + 0.5 && duck.position.z >= hazard.z - 0.5 && Math.abs(prevLaneX - hazard.laneX) < minDist);
+            if (tunneledPast) {
+                duck.laneX = THREE.MathUtils.clamp(hazard.laneX + side * (minDist + 0.65), -50, 50);
+            } else {
+                if (side * dx < 1.8) dx = side * 1.8;
+                const norm = Math.hypot(dx, dz) || 1.0;
+                const nx = dx / norm;
+                const nz = dz / norm;
+                duck.laneX = THREE.MathUtils.clamp(hazard.laneX + nx * (minDist + 0.25), -50, 50);
+                duck.position.z = Math.max(0, hazard.z + nz * (minDist + 0.25));
+            }
+
+            // Hard non-penetration safeguard
+            const fdx = duck.laneX - hazard.laneX;
+            const fdz = duck.position.z - hazard.z;
+            if (fdx * fdx + fdz * fdz < (minDist + 0.15) * (minDist + 0.15)) {
+                duck.laneX = THREE.MathUtils.clamp(hazard.laneX + side * (minDist + 0.45), -50, 50);
+            }
+
+            duck.lateralVel = side * Math.max(Math.abs(duck.lateralVel || 0), 9.5 + Math.random() * 2.5);
+            duck.preferredX = THREE.MathUtils.clamp(hazard.laneX + side * (minDist + 2.8), -47, 47);
+
+            if (time - duck.lastRockHitTime > 0.42) {
+                duck.lastRockHitTime = time;
+                duck.applySlowdown(0.56, 4.2);
+                duck.bounceVelZ = -(duck.baseSpeed * 0.22);
+                duck.triggerRubberBounce(1.0, side);
+                playRockSound(time);
+                if (RiverWorld.waterFX) {
+                    const hitPt = getActiveTrackPoint(duck.position.z);
+                    const hitWX = hitPt.x + duck.laneX * hitPt.right.x;
+                    const hitWZ = hitPt.z + duck.laneX * hitPt.right.z;
+                    RiverWorld.waterFX.spawnSplashBurst(hitWX, hitWZ, 14, 1.15);
+                }
+            }
+            prevLaneX = duck.laneX;
+            prevZ = duck.position.z;
+        }
+    }
+}
+
 function checkHazardCollisions(time) {
     if (raceState !== RACE_STATE.RACING) return;
 
@@ -861,11 +1040,11 @@ function checkHazardCollisions(time) {
 
                 const dx = racer.laneX - hazard.laneX;
                 const dz = racer.position.z - hazard.z;
-                const hitDist = hazard.radius + 3.8;
+                const hitDist = hazard.radius + 4.4;
                 if (dx * dx + dz * dz < hitDist * hitDist) {
                     hazard.hitRacers.add(racer.id);
                     hazard.hitBounce = 1.0;
-                    racer.applySlowdown(0.70, 8.0);
+                    racer.applySlowdown(0.70, 6.5);
                     playSplashSound(time);
                     if (RiverWorld.waterFX) {
                         RiverWorld.waterFX.spawnSplashBurst(racer.position.x, racer.mesh.position.z, 14, 1.15);
@@ -880,11 +1059,11 @@ function checkHazardCollisions(time) {
 
                 const dx = racer.laneX - hazard.laneX;
                 const dz = racer.position.z - hazard.z;
-                const hitDist = hazard.radius + 4.2;
+                const hitDist = hazard.radius + 4.8;
                 if (dx * dx + dz * dz < hitDist * hitDist) {
                     hazard.scattered = true;
                     hazard.scatterTime = 0;
-                    racer.applySlowdown(0.85, 8.0);
+                    racer.applySlowdown(0.85, 6.0);
                     playReedSound(time);
                     if (RiverWorld.waterFX) {
                         RiverWorld.waterFX.spawnSplashBurst(racer.position.x, racer.mesh.position.z, 10, 0.95);
@@ -907,7 +1086,11 @@ function checkHazardCollisions(time) {
 function updateHazardAnimations(delta, time) {
     for (let h = 0; h < activeHazards.length; h++) {
         const hazard = activeHazards[h];
-        if (hazard.type === 'lilypad') {
+        if (hazard.type === 'rock' && hazard.collar) {
+            const s = 1.0 + Math.sin(time * 3.4 + h) * 0.08;
+            hazard.collar.scale.setScalar(s);
+            hazard.collar.material.opacity = 0.42 + Math.sin(time * 3.4 + h) * 0.10;
+        } else if (hazard.type === 'lilypad') {
             const waveBob = Math.sin(time * 2.6 + h) * 0.14;
             let dip = 0;
             if (hazard.hitBounce > 0) {
@@ -1162,9 +1345,9 @@ var DuckModelManager = {
                             child.castShadow = false; // Contact shadow disc handles water shadow efficiently
                             child.receiveShadow = true;
                             if (child.material) {
-                                child.material.envMapIntensity = 0.78;
+                                child.material.envMapIntensity = 0.95;
                                 if (!child.material.roughnessMap) {
-                                    child.material.roughness = 0.35;
+                                    child.material.roughness = 0.28;
                                 }
                                 child.material.needsUpdate = true;
                             }
@@ -1193,7 +1376,11 @@ var DuckModelManager = {
             ? document.fonts.load("200px 'Fredoka'").then(() => updateLoadingProgress()).catch(() => updateLoadingProgress())
             : Promise.resolve().then(() => updateLoadingProgress());
 
-        return Promise.all([...racerPromises, fontPromise]).then(() => {
+        const worldAssetsPromise = (typeof RiverWorld !== 'undefined' && RiverWorld.assetsReadyPromise)
+            ? RiverWorld.assetsReadyPromise
+            : Promise.resolve();
+
+        return Promise.all([...racerPromises, fontPromise, worldAssetsPromise]).then(() => {
             this.ready = true;
             generateTrackHazards();
             activateStartButton();
@@ -1257,7 +1444,7 @@ const duckShadowTex = (() => {
     ctx.fillRect(0, 0, 64, 64);
     return new THREE.CanvasTexture(c);
 })();
-const duckShadowGeo = new THREE.PlaneGeometry(11.5, 14.0);
+const duckShadowGeo = new THREE.PlaneGeometry(13.8, 16.8);
 const duckShadowMat = new THREE.MeshBasicMaterial({
     map: duckShadowTex,
     transparent: true,
@@ -1284,7 +1471,10 @@ class Duck {
         this.aggressiveness = 0.45 + Math.random() * 0.55;
         this.energyCycle = Math.random() * 10;
         this.wakeTimer = 0;
+        this.wakeStep = 0;
         this.rippleTimer = 0;
+        this.splashDropTimer = 0;
+        this.lastIdleRippleTime = -1.25 + this.id * 0.16;
         this.usingGLB = false;
 
         this.hexColor = '#' + this.color.toString(16).padStart(6, '0');
@@ -1296,6 +1486,13 @@ class Duck {
         this.currentTilt = 0;
         this.currentHeading = 0;
         this.targetX = startX;
+        this.preferredX = startX;
+        this.lateralVel = 0;
+        this.bounceVelZ = 0;
+        this.hopY = 0;
+        this.hopVelY = 0;
+        this.bounceSquash = 0;
+        this.bouncePhase = 0;
         this.baseDuckY = 0;
 
         this.swerveRoll = 0;
@@ -1303,6 +1500,7 @@ class Duck {
         this.swerveVelX = 0;
         this.swerveDuration = 0;
         this.lastCollisionTime = -10;
+        this.lastRockHitTime = -10;
 
         this.slowdownMultiplier = 1.0;
         this.slowdownBaseMultiplier = 1.0;
@@ -1354,6 +1552,15 @@ class Duck {
         this.slowdownMultiplier = this.slowdownBaseMultiplier;
     }
 
+    triggerRubberBounce(intensity = 1.0, side = 1) {
+        this.bounceSquash = Math.min(0.24, Math.max(this.bounceSquash, 0.17 * intensity));
+        this.bouncePhase = 0;
+        this.hopVelY = Math.max(this.hopVelY, 3.8 * intensity);
+        this.swerveRoll = -side * (0.28 + Math.random() * 0.10);
+        this.swerveYaw = side * (0.22 + Math.random() * 0.08);
+        this.swerveDuration = 0.95;
+    }
+
     triggerCollisionSwerve(otherRacer, time, nx) {
         if (time - this.lastCollisionTime < 0.38) return false;
         this.lastCollisionTime = time;
@@ -1362,15 +1569,15 @@ class Duck {
             ? Math.sign(nx)
             : (this.laneX >= otherRacer.laneX ? 1 : -1);
 
-        this.swerveVelX = side * (12.0 + Math.random() * 5.0);
-        this.swerveRoll = -side * (0.30 + Math.random() * 0.12);
-        this.swerveYaw = side * (0.24 + Math.random() * 0.10);
-        this.swerveDuration = 0.85;
+        this.lateralVel += side * (8.5 + Math.random() * 3.5);
+        this.swerveVelX = side * (7.0 + Math.random() * 3.0);
+        this.preferredX = THREE.MathUtils.clamp(this.preferredX + side * 4.2, -47.5, 47.5);
+        this.triggerRubberBounce(0.85, side);
 
         const contactX = (this.mesh.position.x + otherRacer.mesh.position.x) / 2;
         const contactZ = (this.mesh.position.z + otherRacer.mesh.position.z) / 2;
         if (RiverWorld.waterFX) {
-            RiverWorld.waterFX.spawnSplashBurst(contactX, contactZ, 10, 0.9);
+            RiverWorld.waterFX.spawnSplashBurst(contactX, contactZ, 10, 0.95);
         }
         return true;
     }
@@ -1398,16 +1605,27 @@ class Duck {
         this.finished = false;
         this.finishTime = 0;
         this.wakeTimer = 0;
+        this.wakeStep = 0;
         this.rippleTimer = 0;
+        this.splashDropTimer = 0;
+        this.lastIdleRippleTime = -1.25 + this.id * 0.16;
         this.currentTilt = 0;
         this.currentHeading = 0;
         this.targetX = this.startX;
+        this.preferredX = this.startX;
+        this.lateralVel = 0;
+        this.bounceVelZ = 0;
+        this.hopY = 0;
+        this.hopVelY = 0;
+        this.bounceSquash = 0;
+        this.bouncePhase = 0;
 
         this.swerveRoll = 0;
         this.swerveYaw = 0;
         this.swerveVelX = 0;
         this.swerveDuration = 0;
         this.lastCollisionTime = -10;
+        this.lastRockHitTime = -10;
 
         this.slowdownMultiplier = 1.0;
         this.slowdownBaseMultiplier = 1.0;
@@ -1418,6 +1636,7 @@ class Duck {
         this.mesh.rotation.set(0, 0, 0);
         this.kartTiltGroup.position.set(0, this.baseDuckY, 0);
         this.kartTiltGroup.rotation.set(0, 0, 0);
+        this.kartTiltGroup.scale.set(1, 1, 1);
     }
 
     addNameLabel() {
@@ -1464,8 +1683,8 @@ class Duck {
                 depthTest: true
             })
         );
-        sprite.position.set(0, 12.8, 0);
-        sprite.scale.set(5.8, 4.5, 1);
+        sprite.position.set(0, 15.2, 0);
+        sprite.scale.set(6.4, 5.0, 1);
         sprite.frustumCulled = false;
         sprite.renderOrder = 100;
         this.mesh.add(sprite);
@@ -1488,9 +1707,17 @@ class Duck {
         const rockX = Math.cos(time * 2.4 + this.id * 1.1) * 0.035;
         this.kartTiltGroup.position.y = this.baseDuckY + bob;
         this.kartTiltGroup.rotation.set(rockX, 0, rockZ);
+
+        if (time - this.lastIdleRippleTime >= 1.25 && RiverWorld.waterFX) {
+            this.lastIdleRippleTime = time;
+            RiverWorld.waterFX.spawnRipple(this.position.x, this.position.z, 1.55);
+        }
     }
 
     updateRacingMovement(delta, time) {
+        const prevLaneX = this.laneX;
+        const prevZ = this.position.z;
+
         let recoveryProgress = 1.0;
         if (this.slowdownTimer > 0) {
             this.slowdownTimer = Math.max(0, this.slowdownTimer - delta);
@@ -1529,19 +1756,45 @@ class Duck {
         }
 
         this.currentSpeed = targetSpeed;
-        this.position.z += targetSpeed * delta;
+        this.position.z = Math.max(0, this.position.z + (targetSpeed + this.bounceVelZ) * delta);
+        this.bounceVelZ *= Math.exp(-3.6 * delta);
 
-        // Gentle organic swimming lane weave
-        const targetLaneX = this.startX + Math.sin(time * 0.8 + this.id * 1.6) * 1.8;
-        const dLane = targetLaneX - this.laneX;
-        const maxLateral = this.baseSpeed * 0.15;
-        const lateralSpeed = THREE.MathUtils.clamp(dLane * 2.2, -maxLateral, maxLateral);
-        this.laneX += lateralSpeed * delta;
+        // Fluid lane-free river drift, curve current, soft bank cushion & anti-bunching pressure
+        const ptPre = getActiveTrackPoint(prevZ);
+        const eddy = Math.sin(this.position.z * 0.011 + time * 0.45 + this.id * 1.3) * 2.2
+                   + Math.cos(this.position.z * 0.006 - time * 0.32 + this.id * 2.1) * 1.8;
+        const curveDrift = -ptPre.curvature * 95.0;
+        this.preferredX += (curveDrift * 0.55 + Math.sin(time * 0.38 + this.id * 2.3) * 0.75) * delta;
+
+        for (let oi = 0; oi < racers.length; oi++) {
+            const other = racers[oi];
+            if (other === this || other.finished) continue;
+            const dzOther = Math.abs(this.position.z - other.position.z);
+            if (dzOther < 24.0) {
+                const dxOther = this.laneX - other.laneX;
+                const absDx = Math.abs(dxOther);
+                if (absDx < 17.5) {
+                    const away = (absDx > 0.1) ? Math.sign(dxOther) : (this.id % 2 === 0 ? 1 : -1);
+                    const sepPush = away * 3.6 * (1.0 - absDx / 17.5);
+                    this.lateralVel += sepPush * delta;
+                    this.preferredX += sepPush * 0.35 * delta;
+                }
+            }
+        }
+
+        if (this.preferredX > 44.0) this.preferredX -= (this.preferredX - 44.0) * 1.4 * delta;
+        else if (this.preferredX < -44.0) this.preferredX -= (this.preferredX + 44.0) * 1.4 * delta;
+        this.preferredX = THREE.MathUtils.clamp(this.preferredX, -48.5, 48.5);
+
+        const targetX = THREE.MathUtils.clamp(this.preferredX + eddy, -48.5, 48.5);
+        const steerAccel = THREE.MathUtils.clamp((targetX - this.laneX) * 1.45, -8.0, 8.0);
+        this.lateralVel += steerAccel * delta;
+        this.lateralVel *= Math.exp(-2.3 * delta);
+        this.laneX = THREE.MathUtils.clamp(this.laneX + this.lateralVel * delta, -49.5, 49.5);
 
         if (this.swerveDuration > 0) {
             this.swerveDuration -= delta;
-            this.laneX += this.swerveVelX * delta;
-            this.laneX = THREE.MathUtils.clamp(this.laneX, -50, 50);
+            this.laneX = THREE.MathUtils.clamp(this.laneX + this.swerveVelX * delta, -49.5, 49.5);
             this.swerveVelX *= Math.exp(-4.2 * delta);
             this.swerveRoll = THREE.MathUtils.lerp(this.swerveRoll, 0, Math.min(1.0, 5.5 * delta));
             this.swerveYaw = THREE.MathUtils.lerp(this.swerveYaw, 0, Math.min(1.0, 4.8 * delta));
@@ -1550,15 +1803,47 @@ class Duck {
             this.swerveRoll = 0;
             this.swerveYaw = 0;
         }
-        this.laneX = THREE.MathUtils.clamp(this.laneX, -50, 50);
+
+        // Solid impenetrable river rocks force ducks cleanly around them and slow them down
+        resolveRockObstacleForDuck(this, prevLaneX, prevZ, delta, time);
 
         const pt = getActiveTrackPoint(this.position.z);
         this.position.x = pt.x + this.laneX * pt.right.x;
         const worldZ = pt.z + this.laneX * pt.right.z;
         this.mesh.position.set(this.position.x, 0, worldZ);
 
+        // Rubbery squash-and-stretch + buoyant hop upon bouncing
+        if (this.bounceSquash > 0.002) {
+            this.bouncePhase += delta * 20.0;
+            const sq = this.bounceSquash * Math.sin(this.bouncePhase);
+            const sx = 1.0 + sq;
+            const sy = Math.max(0.76, 1.0 - sq * 0.85);
+            const sz = 1.0 + sq * 0.45;
+            this.kartTiltGroup.scale.set(sx, sy, sz);
+            this.bounceSquash *= Math.exp(-3.4 * delta);
+        } else {
+            this.bounceSquash = 0;
+            this.kartTiltGroup.scale.set(1, 1, 1);
+        }
+
+        if (this.hopY > 0 || this.hopVelY > 0.01) {
+            this.hopVelY -= 16.0 * delta;
+            this.hopY += this.hopVelY * delta;
+            if (this.hopY < 0) {
+                if (this.hopVelY < -1.8 && RiverWorld.waterFX) {
+                    RiverWorld.waterFX.spawnRipple(this.position.x, worldZ, 1.9);
+                }
+                this.hopY = 0;
+                this.hopVelY = (Math.abs(this.hopVelY) > 1.2) ? (-this.hopVelY * 0.32) : 0;
+            }
+        } else {
+            this.hopY = 0;
+            this.hopVelY = 0;
+        }
+
         // Buoyant paddling waddle & river cornering bank
-        const speedRatio = this.currentSpeed / this.baseSpeed;
+        const speedRatio = this.currentSpeed / (this.baseSpeed || 1);
+        const lateralSpeed = this.lateralVel + this.swerveVelX;
         const paddleCadence = 7.5 + speedRatio * 4.5;
         const waddleRoll = Math.sin(time * paddleCadence + this.id * 2.1) * 0.065;
         const normalTilt = -lateralSpeed * 0.022;
@@ -1566,32 +1851,40 @@ class Duck {
         const curveBank = -pt.curvature * 75.0;
         this.kartTiltGroup.rotation.z = this.currentTilt + curveBank + waddleRoll + this.swerveRoll;
 
-        const normalHeading = Math.atan2(lateralSpeed, targetSpeed) * 0.45;
+        const normalHeading = Math.atan2(lateralSpeed, Math.max(2.0, targetSpeed)) * 0.45;
         this.currentHeading = THREE.MathUtils.lerp(this.currentHeading, normalHeading, 6 * delta);
         this.kartTiltGroup.rotation.y = pt.heading + this.currentHeading + this.swerveYaw;
 
-        // Buoyant bobbing on faceted waves + energetic paddling pitch
+        // Buoyant bobbing on waves + energetic paddling pitch
         const waveBob = Math.sin(time * 5.2 + this.id * 1.7) * (0.28 + speedRatio * 0.14);
-        this.kartTiltGroup.position.y = this.baseDuckY + waveBob;
+        this.kartTiltGroup.position.y = this.baseDuckY + waveBob + this.hopY;
         this.kartTiltGroup.rotation.x = Math.sin(time * (paddleCadence * 0.7) + this.id) * 0.045 - 0.03;
 
-        // Trailing V-wake water foam & ripples
+        // Hydrodynamic trailing V-chevron wake, expanding rings & paddling droplets
+        const h = pt.heading + this.currentHeading;
+        const cosH = Math.cos(h), sinH = Math.sin(h);
+        const sternZ = -4.6;
+        const sternX = this.position.x + sternZ * sinH;
+        const sternWorldZ = worldZ + sternZ * cosH;
+
         this.wakeTimer += delta * this.currentSpeed;
-        if (this.wakeTimer >= 3.2 && RiverWorld.waterFX) {
-            const h = pt.heading + this.currentHeading;
-            const cosH = Math.cos(h), sinH = Math.sin(h);
-            const sternZ = -5.6;
-            for (const wSide of [-2.4, 2.4]) {
-                const wx = this.position.x + (wSide * cosH - sternZ * sinH);
-                const wz = worldZ + (wSide * sinH + sternZ * cosH);
-                RiverWorld.waterFX.spawnWake(wx, wz, h + (wSide > 0 ? -0.28 : 0.28), 1.55);
-            }
+        if (this.wakeTimer >= 2.8 && RiverWorld.waterFX) {
+            RiverWorld.waterFX.spawnWake(sternX, sternWorldZ, h, 1.65);
+            const footSide = (this.wakeStep++ % 2 === 0) ? -2.2 : 2.2;
+            const fx = this.position.x + (footSide * cosH + sternZ * sinH);
+            const fz = worldZ + (-footSide * sinH + sternZ * cosH);
+            RiverWorld.waterFX.spawnRipple(fx, fz, 1.35);
             this.wakeTimer = 0;
         }
         this.rippleTimer += delta;
-        if (this.rippleTimer >= 0.65 && RiverWorld.waterFX) {
-            RiverWorld.waterFX.spawnRipple(this.position.x, worldZ, 1.8);
+        if (this.rippleTimer >= 0.28 && RiverWorld.waterFX) {
+            RiverWorld.waterFX.spawnRipple(this.position.x, worldZ, 1.95);
             this.rippleTimer = 0;
+        }
+        this.splashDropTimer += delta;
+        if (this.splashDropTimer >= 0.13 && RiverWorld.waterFX) {
+            RiverWorld.waterFX.spawnPaddleSplash(sternX, sternWorldZ, h, 0.72 + speedRatio * 0.35);
+            this.splashDropTimer = 0;
         }
     }
 
@@ -2177,7 +2470,7 @@ let cinematicTarget = new THREE.Vector3();
 let cinematicLook = new THREE.Vector3();
 
 const LB_SCREEN_FRACTION = 0.185;
-const RACER_PADDING = 5.5;
+const RACER_PADDING = 6.6;
 const DUCK_PADDING = RACER_PADDING;
 const MIN_CAM_DIST_Z = 36;
 
@@ -2229,10 +2522,10 @@ function calcFitDistanceForAngle(bounds, unitDir, lookPoint, safeFracX = 0.80, s
     const upY = rz * vx - rx * vz;
     const upZ = rx * vy - ry * vx;
 
-    const padX = 7.5;
-    const padZ = 8.5;
+    const padX = 9.0;
+    const padZ = 10.2;
     const xs = [bounds.minX - padX, bounds.maxX + padX];
-    const ys = [0.0, 9.5];
+    const ys = [0.0, 12.2];
     const zs = [bounds.minZ - padZ, bounds.maxZ + padZ];
 
     let maxDist = 38.0;
@@ -2420,9 +2713,9 @@ function updateUI(leadRacer, sortedRacers, time) {
     if (speedEl) {
         let curSpeed = 0;
         if (raceState === RACE_STATE.RACING) {
-            const ratio = leadRacer.currentSpeed / (leadRacer.baseSpeed || 45);
-            const speedValue = Math.round(32 * ratio + Math.sin(time * 6.0 + leadRacer.id) * 1.2);
-            curSpeed = Math.min(60, Math.max(0, speedValue));
+            const ratio = leadRacer.currentSpeed / (leadRacer.baseSpeed || 22.8);
+            const speedValue = Math.round(16 * ratio + Math.sin(time * 4.5 + leadRacer.id) * 0.8);
+            curSpeed = Math.min(36, Math.max(0, speedValue));
         }
         if (lastSpeedDisplay !== curSpeed) {
             speedEl.textContent = curSpeed;
@@ -2493,22 +2786,32 @@ function animate() {
     }
 
     if (raceState === RACE_STATE.RACING) {
-        const minSep = 12.0;
-        const minSepSq = minSep * minSep;
+        const sepX = 11.4;
+        const sepZ = 14.0;
         for (let i = 0; i < racers.length; i++) {
             for (let j = i + 1; j < racers.length; j++) {
                 const d1 = racers[i], d2 = racers[j];
                 const dx = d1.laneX - d2.laneX;
                 const dz = d1.position.z - d2.position.z;
-                const distSq = dx * dx + dz * dz;
-                if (distSq < minSepSq) {
-                    const dist = Math.sqrt(distSq);
-                    if (dist < 0.001) { d1.laneX += 0.1; continue; }
-                    const overlap = minSep - dist;
-                    const push = overlap * 0.52;
-                    const nx = dx / dist, nz = dz / dist;
-                    d1.laneX += nx * push; d1.position.z += nz * push;
-                    d2.laneX -= nx * push; d2.position.z -= nz * push;
+                const ex = dx / sepX;
+                const ez = dz / sepZ;
+                const eDistSq = ex * ex + ez * ez;
+                if (eDistSq < 1.0) {
+                    const eDist = Math.sqrt(eDistSq);
+                    if (eDist < 0.001) { d1.laneX += 0.2; continue; }
+                    const scaleOut = ((1.0 - eDist) / eDist) * 0.52;
+                    d1.laneX = THREE.MathUtils.clamp(d1.laneX + dx * scaleOut, -49.5, 49.5);
+                    d1.position.z = Math.max(0, d1.position.z + dz * scaleOut);
+                    d2.laneX = THREE.MathUtils.clamp(d2.laneX - dx * scaleOut, -49.5, 49.5);
+                    d2.position.z = Math.max(0, d2.position.z - dz * scaleOut);
+
+                    const rawDist = Math.hypot(dx, dz) || 1.0;
+                    const nx = dx / rawDist, nz = dz / rawDist;
+                    if (Math.abs(nz) > 0.3) {
+                        const sideZ = Math.sign(nz);
+                        d1.bounceVelZ = sideZ * 3.2;
+                        d2.bounceVelZ = -sideZ * 3.2;
+                    }
 
                     const c1 = d1.triggerCollisionSwerve(d2, time, nx);
                     const c2 = d2.triggerCollisionSwerve(d1, time, -nx);
