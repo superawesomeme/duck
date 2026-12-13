@@ -3239,13 +3239,15 @@
                     const czC = pt.z + side * 106.2 * pt.right.z + (k * 6.5 - 12) * pt.tangent.z;
                     addInst('vertexColorPbr', 'trafficCone', cxC, 7.26, czC, 1.1, 1.1, 1.1, 0xffffff, 0, 0, 0, false);
                 }
-                const boxZ = Math.round((cz + 26 + 1260 - 31) / 78) * 78 - 1260 + 31;
-                const boxPt = profile.getPoint(boxZ);
+                const gapZ = Math.round((cz + 1260 - 78) / 156) * 156 - 1260 + 78;
+                const boxPt = profile.getPoint(gapZ);
                 const boxFaceYaw = (side === -1) ? (boxPt.heading + Math.PI / 2) : (boxPt.heading - Math.PI / 2);
-                const kbX = boxPt.x + side * 164.5 * boxPt.right.x;
-                const kbZ = boxPt.z + side * 164.5 * boxPt.right.z;
+                const kbX = boxPt.x + side * 164.5 * boxPt.right.x - boxPt.tangent.x * 12;
+                const kbZ = boxPt.z + side * 164.5 * boxPt.right.z - boxPt.tangent.z * 12;
+                const pbX = boxPt.x + side * 164.5 * boxPt.right.x + boxPt.tangent.x * 8;
+                const pbZ = boxPt.z + side * 164.5 * boxPt.right.z + boxPt.tangent.z * 8;
                 addInst('vertexColorPbr', 'phoneBox', kbX, 7.25, kbZ, 1.0, 1.0, 1.0, 0xffffff, 0, boxFaceYaw, 0, true);
-                addInst('vertexColorPbr', 'postBox', kbX + boxPt.tangent.x * 18, 7.25, kbZ + boxPt.tangent.z * 18, 1.0, 1.0, 1.0, 0xffffff, 0, boxFaceYaw, 0, false);
+                addInst('vertexColorPbr', 'postBox', pbX, 7.25, pbZ, 1.0, 1.0, 1.0, 0xffffff, 0, boxFaceYaw, 0, false);
             }
 
             // Moving British Cars & Delivery Vans (36 rounded metallic 200%-scale vehicles obeying UK keep-left lanes & traffic signals!)
