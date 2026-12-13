@@ -627,11 +627,20 @@ function loadAboutInfo() {
 
     const container = document.getElementById('about-content-container');
     if (container && typeof APP_INFO !== 'undefined') {
+        const creditsHtml = (Array.isArray(APP_INFO.credits) && APP_INFO.credits.length > 0)
+            ? `<div class="about-credits" style="margin: 12px 0; font-size: 0.88rem; color: #c7dfef;">
+                <p style="font-weight: 700; color: #eef6ff; margin-bottom: 6px;">3D Asset Attributions:</p>
+                <ul style="margin: 0; padding-left: 18px; line-height: 1.45;">
+                    ${APP_INFO.credits.map(c => `<li>"<a href="${c.url}" target="_blank" rel="noopener noreferrer" style="color: #66d9ff;">${c.title}</a>" by ${c.author} is licensed under <a href="${c.licenseUrl}" target="_blank" rel="noopener noreferrer" style="color: #66d9ff;">${c.license}</a>.</li>`).join('')}
+                </ul>
+               </div>`
+            : '';
         container.innerHTML = `
             <p><strong>${APP_INFO.title}</strong></p>
             <p>${APP_INFO.version}</p>
             <br>
             <p>${APP_INFO.description}</p>
+            ${creditsHtml}
             <br>
             <p style="color:#8cb8d8; font-size: 0.9rem;">${APP_INFO.copyright}</p>
         `;
@@ -938,8 +947,12 @@ function generateTrackHazards(customSettings) {
             worldX,
             worldZ,
             radius: 5.0 * scale,
+            hitRacers: new Set(),
             scattered: false,
-            scatterTime: 0
+            squashPhase: 'idle',
+            squashTimer: 0,
+            bendFactor: 0,
+            settledBend: 0.52 + Math.random() * 0.16
         });
     }
 }
@@ -1052,17 +1065,18 @@ function checkHazardCollisions(time) {
                 }
             }
         } else if (hazard.type === 'reed') {
-            if (hazard.scattered) continue;
             for (let i = 0; i < racers.length; i++) {
                 const racer = racers[i];
-                if (racer.finished) continue;
+                if (racer.finished || hazard.hitRacers.has(racer.id)) continue;
 
                 const dx = racer.laneX - hazard.laneX;
                 const dz = racer.position.z - hazard.z;
                 const hitDist = hazard.radius + 4.8;
                 if (dx * dx + dz * dz < hitDist * hitDist) {
+                    hazard.hitRacers.add(racer.id);
                     hazard.scattered = true;
-                    hazard.scatterTime = 0;
+                    hazard.squashPhase = 'squashing';
+                    hazard.squashTimer = 0;
                     racer.applySlowdown(0.85, 6.0);
                     playReedSound(time);
                     if (RiverWorld.waterFX) {
@@ -1073,10 +1087,9 @@ function checkHazardCollisions(time) {
                         const st = hazard.stalks[s];
                         const p = st.pivot.position;
                         const ang = Math.atan2(p.z, p.x);
-                        st.bendX = Math.sin(ang) * (0.75 + Math.random() * 0.45);
-                        st.bendZ = -Math.cos(ang) * (0.75 + Math.random() * 0.45);
+                        st.bendX = Math.sin(ang) * (0.95 + Math.random() * 0.40);
+                        st.bendZ = -Math.cos(ang) * (0.95 + Math.random() * 0.40);
                     }
-                    break;
                 }
             }
         }
@@ -1102,22 +1115,22 @@ function updateHazardAnimations(delta, time) {
             }
             hazard.mesh.position.y = 0.12 + waveBob + dip;
         } else if (hazard.type === 'reed') {
-            if (hazard.scattered) {
-                hazard.scatterTime += delta;
-                const spring = Math.min(1.0, hazard.scatterTime * 4.5);
-                for (let s = 0; s < hazard.stalks.length; s++) {
-                    const st = hazard.stalks[s];
-                    st.pivot.rotation.x = THREE.MathUtils.lerp(st.baseLeanX, st.baseLeanX + st.bendX, spring);
-                    st.pivot.rotation.z = THREE.MathUtils.lerp(st.baseLeanZ, st.baseLeanZ + st.bendZ, spring);
+            if (hazard.squashPhase === 'squashing') {
+                hazard.squashTimer += delta;
+                hazard.bendFactor = Math.min(1.0, hazard.bendFactor + delta * 5.0);
+                if (hazard.squashTimer >= 0.55) {
+                    hazard.squashPhase = 'recovering';
                 }
-            } else {
-                // Gentle riverside breeze sway
-                const breeze = Math.sin(time * 1.8 + h * 0.9) * 0.08;
-                for (let s = 0; s < hazard.stalks.length; s++) {
-                    const st = hazard.stalks[s];
-                    st.pivot.rotation.x = st.baseLeanX + breeze * Math.cos(st.phase);
-                    st.pivot.rotation.z = st.baseLeanZ + breeze * Math.sin(st.phase);
-                }
+            } else if (hazard.squashPhase === 'recovering') {
+                const recAlpha = 1.0 - Math.exp(-0.70 * delta);
+                hazard.bendFactor = THREE.MathUtils.lerp(hazard.bendFactor, hazard.settledBend, recAlpha);
+            }
+            const breeze = Math.sin(time * 1.8 + h * 0.9) * 0.07 * (1.0 - 0.55 * hazard.bendFactor);
+            for (let s = 0; s < hazard.stalks.length; s++) {
+                const st = hazard.stalks[s];
+                st.pivot.rotation.x = st.baseLeanX + (st.bendX || 0) * hazard.bendFactor + breeze * Math.cos(st.phase);
+                st.pivot.rotation.z = st.baseLeanZ + (st.bendZ || 0) * hazard.bendFactor + breeze * Math.sin(st.phase);
+                st.pivot.scale.y = 1.0 - hazard.bendFactor * 0.14;
             }
         }
     }
@@ -1553,26 +1566,26 @@ class Duck {
     }
 
     triggerRubberBounce(intensity = 1.0, side = 1) {
-        this.bounceSquash = Math.min(0.24, Math.max(this.bounceSquash, 0.17 * intensity));
+        this.bounceSquash = Math.min(0.14, Math.max(this.bounceSquash, 0.10 * intensity));
         this.bouncePhase = 0;
-        this.hopVelY = Math.max(this.hopVelY, 3.8 * intensity);
-        this.swerveRoll = -side * (0.28 + Math.random() * 0.10);
-        this.swerveYaw = side * (0.22 + Math.random() * 0.08);
-        this.swerveDuration = 0.95;
+        this.hopVelY = Math.max(this.hopVelY, 2.2 * intensity);
+        this.swerveRoll = -side * (0.14 + Math.random() * 0.04);
+        this.swerveYaw = side * (0.10 + Math.random() * 0.04);
+        this.swerveDuration = 0.78;
     }
 
     triggerCollisionSwerve(otherRacer, time, nx) {
-        if (time - this.lastCollisionTime < 0.38) return false;
+        if (time - this.lastCollisionTime < 0.65) return false;
         this.lastCollisionTime = time;
 
         const side = (nx !== undefined && Math.abs(nx) > 0.01)
             ? Math.sign(nx)
             : (this.laneX >= otherRacer.laneX ? 1 : -1);
 
-        this.lateralVel += side * (8.5 + Math.random() * 3.5);
-        this.swerveVelX = side * (7.0 + Math.random() * 3.0);
-        this.preferredX = THREE.MathUtils.clamp(this.preferredX + side * 4.2, -47.5, 47.5);
-        this.triggerRubberBounce(0.85, side);
+        this.lateralVel += side * (4.5 + Math.random() * 1.8);
+        this.swerveVelX = side * (3.2 + Math.random() * 1.4);
+        this.preferredX = THREE.MathUtils.clamp(this.preferredX + side * 3.2, -47.5, 47.5);
+        this.triggerRubberBounce(0.75, side);
 
         const contactX = (this.mesh.position.x + otherRacer.mesh.position.x) / 2;
         const contactZ = (this.mesh.position.z + otherRacer.mesh.position.z) / 2;
@@ -1619,6 +1632,8 @@ class Duck {
         this.hopVelY = 0;
         this.bounceSquash = 0;
         this.bouncePhase = 0;
+        this.paddlePhase = this.id * 1.7;
+        this.bobPhase = this.id * 2.3;
 
         this.swerveRoll = 0;
         this.swerveYaw = 0;
@@ -1702,9 +1717,9 @@ class Duck {
         this.currentHeading = 0;
 
         // Gentle buoyant floating bob and side-to-side rocking on the water
-        const bob = Math.sin(time * 2.8 + this.id * 1.4) * 0.24;
-        const rockZ = Math.sin(time * 2.1 + this.id * 1.9) * 0.045;
-        const rockX = Math.cos(time * 2.4 + this.id * 1.1) * 0.035;
+        const bob = Math.sin(time * 2.4 + this.id * 1.4) * 0.16;
+        const rockZ = Math.sin(time * 1.9 + this.id * 1.9) * 0.028;
+        const rockX = Math.cos(time * 2.1 + this.id * 1.1) * 0.022;
         this.kartTiltGroup.position.y = this.baseDuckY + bob;
         this.kartTiltGroup.rotation.set(rockX, 0, rockZ);
 
@@ -1741,7 +1756,8 @@ class Duck {
         } else if (energy < -0.4) {
             targetSpeed *= 0.88;
         }
-        targetSpeed += (Math.random() - 0.5) * (this.baseSpeed * 0.08);
+        const paceWave = Math.sin(time * 0.65 + this.id * 3.7) * 0.03 + Math.cos(time * 1.15 + this.id * 1.9) * 0.02;
+        targetSpeed *= (1.0 + paceWave);
 
         const distRemaining = CONFIG.raceDistance - this.position.z;
         if (distRemaining < 320 && distRemaining > 0) {
@@ -1755,8 +1771,11 @@ class Duck {
             targetSpeed = Math.min(targetSpeed, maxPermittedSpeed);
         }
 
-        this.currentSpeed = targetSpeed;
-        this.position.z = Math.max(0, this.position.z + (targetSpeed + this.bounceVelZ) * delta);
+        const speedLerp = 1.0 - Math.exp(-3.2 * delta);
+        this.currentSpeed = (this.currentSpeed <= 0.01)
+            ? targetSpeed
+            : THREE.MathUtils.lerp(this.currentSpeed, targetSpeed, speedLerp);
+        this.position.z = Math.max(0, this.position.z + (this.currentSpeed + this.bounceVelZ) * delta);
         this.bounceVelZ *= Math.exp(-3.6 * delta);
 
         // Fluid lane-free river drift, curve current, soft bank cushion & anti-bunching pressure
@@ -1796,8 +1815,8 @@ class Duck {
             this.swerveDuration -= delta;
             this.laneX = THREE.MathUtils.clamp(this.laneX + this.swerveVelX * delta, -49.5, 49.5);
             this.swerveVelX *= Math.exp(-4.2 * delta);
-            this.swerveRoll = THREE.MathUtils.lerp(this.swerveRoll, 0, Math.min(1.0, 5.5 * delta));
-            this.swerveYaw = THREE.MathUtils.lerp(this.swerveYaw, 0, Math.min(1.0, 4.8 * delta));
+            this.swerveRoll = THREE.MathUtils.lerp(this.swerveRoll, 0, 1.0 - Math.exp(-4.5 * delta));
+            this.swerveYaw = THREE.MathUtils.lerp(this.swerveYaw, 0, 1.0 - Math.exp(-4.0 * delta));
         } else {
             this.swerveVelX = 0;
             this.swerveRoll = 0;
@@ -1812,15 +1831,15 @@ class Duck {
         const worldZ = pt.z + this.laneX * pt.right.z;
         this.mesh.position.set(this.position.x, 0, worldZ);
 
-        // Rubbery squash-and-stretch + buoyant hop upon bouncing
+        // Soft rubbery squash-and-stretch + buoyant hop upon bouncing
         if (this.bounceSquash > 0.002) {
-            this.bouncePhase += delta * 20.0;
+            this.bouncePhase += delta * 10.5;
             const sq = this.bounceSquash * Math.sin(this.bouncePhase);
             const sx = 1.0 + sq;
-            const sy = Math.max(0.76, 1.0 - sq * 0.85);
+            const sy = Math.max(0.84, 1.0 - sq * 0.85);
             const sz = 1.0 + sq * 0.45;
             this.kartTiltGroup.scale.set(sx, sy, sz);
-            this.bounceSquash *= Math.exp(-3.4 * delta);
+            this.bounceSquash *= Math.exp(-3.8 * delta);
         } else {
             this.bounceSquash = 0;
             this.kartTiltGroup.scale.set(1, 1, 1);
@@ -1841,24 +1860,26 @@ class Duck {
             this.hopVelY = 0;
         }
 
-        // Buoyant paddling waddle & river cornering bank
-        const speedRatio = this.currentSpeed / (this.baseSpeed || 1);
+        // Smooth buoyant paddling waddle & river cornering bank (phase-integrated so speed changes never cause spikes)
+        const speedRatio = THREE.MathUtils.clamp(this.currentSpeed / (this.baseSpeed || 1), 0.3, 1.5);
         const lateralSpeed = this.lateralVel + this.swerveVelX;
-        const paddleCadence = 7.5 + speedRatio * 4.5;
-        const waddleRoll = Math.sin(time * paddleCadence + this.id * 2.1) * 0.065;
-        const normalTilt = -lateralSpeed * 0.022;
-        this.currentTilt = THREE.MathUtils.lerp(this.currentTilt, normalTilt, 7 * delta);
-        const curveBank = -pt.curvature * 75.0;
+        this.paddlePhase += delta * (3.6 + speedRatio * 1.5);
+        this.bobPhase += delta * 2.5;
+
+        const waddleRoll = Math.sin(this.paddlePhase) * 0.028;
+        const normalTilt = THREE.MathUtils.clamp(-lateralSpeed * 0.014, -0.18, 0.18);
+        this.currentTilt = THREE.MathUtils.lerp(this.currentTilt, normalTilt, 1.0 - Math.exp(-4.5 * delta));
+        const curveBank = THREE.MathUtils.clamp(-pt.curvature * 55.0, -0.14, 0.14);
         this.kartTiltGroup.rotation.z = this.currentTilt + curveBank + waddleRoll + this.swerveRoll;
 
-        const normalHeading = Math.atan2(lateralSpeed, Math.max(2.0, targetSpeed)) * 0.45;
-        this.currentHeading = THREE.MathUtils.lerp(this.currentHeading, normalHeading, 6 * delta);
+        const normalHeading = THREE.MathUtils.clamp(Math.atan2(lateralSpeed, Math.max(4.0, this.currentSpeed)) * 0.35, -0.35, 0.35);
+        this.currentHeading = THREE.MathUtils.lerp(this.currentHeading, normalHeading, 1.0 - Math.exp(-4.2 * delta));
         this.kartTiltGroup.rotation.y = pt.heading + this.currentHeading + this.swerveYaw;
 
-        // Buoyant bobbing on waves + energetic paddling pitch
-        const waveBob = Math.sin(time * 5.2 + this.id * 1.7) * (0.28 + speedRatio * 0.14);
+        // Gentle buoyant wave bobbing + calm paddling pitch
+        const waveBob = Math.sin(this.bobPhase) * (0.14 + speedRatio * 0.05);
         this.kartTiltGroup.position.y = this.baseDuckY + waveBob + this.hopY;
-        this.kartTiltGroup.rotation.x = Math.sin(time * (paddleCadence * 0.7) + this.id) * 0.045 - 0.03;
+        this.kartTiltGroup.rotation.x = Math.sin(this.paddlePhase * 0.75) * 0.018 - 0.02;
 
         // Hydrodynamic trailing V-chevron wake, expanding rings & paddling droplets
         const h = pt.heading + this.currentHeading;
@@ -2799,7 +2820,7 @@ function animate() {
                 if (eDistSq < 1.0) {
                     const eDist = Math.sqrt(eDistSq);
                     if (eDist < 0.001) { d1.laneX += 0.2; continue; }
-                    const scaleOut = ((1.0 - eDist) / eDist) * 0.52;
+                    const scaleOut = ((1.0 - eDist) / eDist) * 0.34;
                     d1.laneX = THREE.MathUtils.clamp(d1.laneX + dx * scaleOut, -49.5, 49.5);
                     d1.position.z = Math.max(0, d1.position.z + dz * scaleOut);
                     d2.laneX = THREE.MathUtils.clamp(d2.laneX - dx * scaleOut, -49.5, 49.5);
@@ -2809,8 +2830,8 @@ function animate() {
                     const nx = dx / rawDist, nz = dz / rawDist;
                     if (Math.abs(nz) > 0.3) {
                         const sideZ = Math.sign(nz);
-                        d1.bounceVelZ = sideZ * 3.2;
-                        d2.bounceVelZ = -sideZ * 3.2;
+                        d1.bounceVelZ = sideZ * 1.8;
+                        d2.bounceVelZ = -sideZ * 1.8;
                     }
 
                     const c1 = d1.triggerCollisionSwerve(d2, time, nx);

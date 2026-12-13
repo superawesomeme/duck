@@ -23,9 +23,18 @@ Developed for Picket Piece Social Club, **Quacky Races** is a real-time 3D WebGL
   * **River Rocks (`models/rocks.glb`)**: 8 emergent, impenetrable river boulders fairly distributed 1 per lane with animated water-contact foam collars that deflect ducks around them with rubbery bounce and speed slowdown.
   * **Lily Pad Clusters**: Notched pads with meniscus rings and lotus blossoms floating on the waves; slow ducks (`70%`) with dip animation and water splashes.
   * **River Reeds & Bulrushes**: Gently swaying reed stalks with velvet cattails; part dramatically when hit (`85%` slowdown) with flying splash droplets.
-  * **Rainbow Trout (`models/rainbow-trout.glb`) & British Pigeons**: 18 pooled iridescent rainbow trout swimming visibly beneath the translucent water and occasionally breaching with splash bursts, alongside swooping low-poly British pigeons.
+  * **Stylized Fish (`models/fish.glb`) & British Pigeons**: Pooled animated stylized fish swimming visibly beneath the translucent water and occasionally breaching with splash bursts, alongside swooping low-poly British pigeons.
   * **Ogg Vorbis Audio & Duck Favicons**: Native `.ogg` SFX suite (`start.ogg`, `winner.ogg`, `river-loop.ogg`, `splash.ogg`, `rock-bump.ogg`, `reeds.ogg`, `duck-bump.ogg`) and bespoke racing-duck favicon icons (`images/icons/`).
 * **Dual-Screen Tote Controller (`admin.html`)**: Live tote ticket math, dividend rounding, CSV & XLSX ledger export, custom event rosters, and real-time BroadcastChannel sync with the projector screen (`index.html`).
+
+---
+
+## Attributions
+
+See [ATTRIBUTIONS.md](ATTRIBUTIONS.md) and the in-app About dialog for full 3D asset credits, including:
+
+* "Low-Poly Wooden Bench" (https://skfb.ly/orW89) by nick.3dartist is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
+* "Stylized Fish" (https://skfb.ly/ooUDD) by Batuhan13 is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
 
 ---
 

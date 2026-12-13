@@ -158,7 +158,7 @@
                 }
             }
 
-            log('\nTesting River Rock & Rainbow Trout GLBs...', 'info');
+            log('\nTesting River Rock, Stylized Fish & Wooden Bench GLBs...', 'info');
             try {
                 const rocksGltf = await new Promise((res, rej) => loader.load('../models/rocks.glb', res, undefined, rej));
                 let rockMeshes = 0;
@@ -170,19 +170,32 @@
             }
 
             try {
-                const troutGltf = await new Promise((res, rej) => loader.load('../models/rainbow-trout.glb', res, undefined, rej));
-                let troutMeshes = 0;
-                troutGltf.scene.traverse(c => { if (c.isMesh) troutMeshes++; });
-                troutGltf.scene.updateMatrixWorld(true);
-                const tBox = new THREE.Box3().setFromObject(troutGltf.scene);
-                const tSize = new THREE.Vector3();
-                tBox.getSize(tSize);
-                assert(troutMeshes >= 1 && tSize.z >= 0.9 && tSize.z <= 1.3,
-                    `Loaded rainbow-trout.glb (${troutMeshes} mesh, length ${tSize.z.toFixed(2)})`,
-                    `Unexpected rainbow-trout.glb geometry: meshes=${troutMeshes}, size.z=${tSize.z.toFixed(2)}`);
+                const fishGltf = await new Promise((res, rej) => loader.load('../models/fish.glb', res, undefined, rej));
+                let fishSkinned = 0;
+                fishGltf.scene.traverse(c => { if (c.isSkinnedMesh || c.isMesh) fishSkinned++; });
+                const animCount = fishGltf.animations ? fishGltf.animations.length : 0;
+                assert(fishSkinned >= 1 && animCount >= 1,
+                    `Loaded fish.glb (${fishSkinned} skinned mesh, ${animCount} swim animation)`,
+                    `Unexpected fish.glb asset: meshes=${fishSkinned}, animations=${animCount}`);
             } catch (err) {
                 failCount++;
-                log(`  ✗ Failed rainbow-trout.glb: ${err.message}`, 'fail');
+                log(`  ✗ Failed fish.glb: ${err.message}`, 'fail');
+            }
+
+            try {
+                const benchGltf = await new Promise((res, rej) => loader.load('../models/bench.glb', res, undefined, rej));
+                let benchMeshes = 0;
+                benchGltf.scene.traverse(c => { if (c.isMesh) benchMeshes++; });
+                benchGltf.scene.updateMatrixWorld(true);
+                const bBox = new THREE.Box3().setFromObject(benchGltf.scene);
+                const bSize = new THREE.Vector3();
+                bBox.getSize(bSize);
+                assert(benchMeshes >= 2 && bSize.x >= 2.5 && bSize.x <= 3.5,
+                    `Loaded bench.glb (${benchMeshes} meshes, width ${bSize.x.toFixed(2)})`,
+                    `Unexpected bench.glb geometry: meshes=${benchMeshes}, size.x=${bSize.x.toFixed(2)}`);
+            } catch (err) {
+                failCount++;
+                log(`  ✗ Failed bench.glb: ${err.message}`, 'fail');
             }
 
             log('\nTesting Ogg Vorbis Audio Files...', 'info');

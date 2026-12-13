@@ -192,6 +192,7 @@ async function runBrowserTests() {
             if (ready) break;
         }
         if (!ready) throw new Error('DuckModelManager did not become ready within 40s!');
+        await page.evaluate('RiverWorld.assetsReadyPromise.then(() => true)');
 
         await delay(800);
         const preRaceAudit = await page.evaluate(`({
@@ -199,6 +200,8 @@ async function runBrowserTests() {
             racerScale: CONFIG.racerScale,
             targetDuration: CONFIG.targetDuration,
             sceneryCount: RiverWorld.sceneryGroup.children.length,
+            benchMeshCount: RiverWorld.benchGroup ? RiverWorld.benchGroup.children.length : 0,
+            benchInstances: RiverWorld.benchGroup ? RiverWorld.benchGroup.children.reduce((n, m) => n + (m.count || 0), 0) : 0,
             bridgesCount: RiverWorld.bridgesGroup.children.length,
             hazardsCount: activeHazards.length,
             hasWaterMesh: !!RiverWorld.waterMesh,
@@ -207,21 +210,38 @@ async function runBrowserTests() {
             rockCount: activeHazards.filter(h => h.type === 'rock').length,
             uniqueRockLanes: new Set(activeHazards.filter(h => h.type === 'rock').map(h => h.laneIdx)).size,
             troutCount: RiverWorld.troutItems ? RiverWorld.troutItems.length : 0,
+            troutMixersCount: RiverWorld.troutItems ? RiverWorld.troutItems.filter(t => !!t.mixer).length : 0,
+            rearCurveX780: RiverWorld.activeProfile ? Math.abs(RiverWorld.activeProfile.getPoint(-780).x) : 0,
+            startPointX0: RiverWorld.activeProfile ? Math.abs(RiverWorld.activeProfile.getPoint(0).x) : 999,
+            creditsText: (typeof APP_INFO !== 'undefined' && Array.isArray(APP_INFO.credits)) ? JSON.stringify(APP_INFO.credits) : '',
+            aboutText: document.getElementById('about-content-container')?.textContent || '',
             racers: ducks.map(d => ({
                 id: d.id, name: d.name, usingGLB: d.usingGLB,
                 posX: d.position.x, posZ: d.position.z, speed: d.currentSpeed
             }))
         })`);
-        console.log(`✓ READY: scenery=${preRaceAudit.sceneryCount} batches, bridges=${preRaceAudit.bridgesCount}, hazards=${preRaceAudit.hazardsCount}, rocks=${preRaceAudit.rockCount} (lanes=${preRaceAudit.uniqueRockLanes}), trout=${preRaceAudit.troutCount}, scale=${preRaceAudit.racerScale}, targetDur=${preRaceAudit.targetDuration}`);
+        console.log(`✓ READY: scenery=${preRaceAudit.sceneryCount} batches, benches=${preRaceAudit.benchMeshCount} meshes (${preRaceAudit.benchInstances} inst), bridges=${preRaceAudit.bridgesCount}, hazards=${preRaceAudit.hazardsCount}, rocks=${preRaceAudit.rockCount} (lanes=${preRaceAudit.uniqueRockLanes}), fish=${preRaceAudit.troutCount} (mixers=${preRaceAudit.troutMixersCount}), rearX(-780)=${preRaceAudit.rearCurveX780.toFixed(1)}, scale=${preRaceAudit.racerScale}`);
         if (preRaceAudit.raceState !== 'READY') throw new Error(`Expected READY, got ${preRaceAudit.raceState}`);
         if (Math.abs(preRaceAudit.racerScale - 7.44) >= 0.01) throw new Error(`Expected racerScale 7.44, got ${preRaceAudit.racerScale}`);
         if (preRaceAudit.targetDuration !== 184) throw new Error(`Expected targetDuration 184, got ${preRaceAudit.targetDuration}`);
         if (!preRaceAudit.hasWaterMesh || preRaceAudit.bridgesCount !== 3) throw new Error('River water or 3 bridges missing');
+        if (preRaceAudit.benchMeshCount < 2 || preRaceAudit.benchInstances < 20) {
+            throw new Error(`Expected >=2 bench GLB meshes & >=20 instances, got meshes=${preRaceAudit.benchMeshCount}, instances=${preRaceAudit.benchInstances}`);
+        }
         if (!preRaceAudit.hasLilyPad || !preRaceAudit.hasReed) throw new Error('Lily pad or river reed hazards missing');
         if (preRaceAudit.rockCount !== 8 || preRaceAudit.uniqueRockLanes !== 8) {
             throw new Error(`Expected 8 river rocks across 8 lanes, got rocks=${preRaceAudit.rockCount}, uniqueLanes=${preRaceAudit.uniqueRockLanes}`);
         }
-        if (preRaceAudit.troutCount < 12) throw new Error(`Expected >=12 rainbow trout, got ${preRaceAudit.troutCount}`);
+        if (preRaceAudit.troutCount < 12 || preRaceAudit.troutMixersCount !== preRaceAudit.troutCount) {
+            throw new Error(`Expected >=12 animated fish.glb mixers, got trout=${preRaceAudit.troutCount}, mixers=${preRaceAudit.troutMixersCount}`);
+        }
+        if (preRaceAudit.rearCurveX780 <= 400 || preRaceAudit.startPointX0 >= 0.001) {
+            throw new Error(`Unexpected rear river profile: rearX(-780)=${preRaceAudit.rearCurveX780}, x(0)=${preRaceAudit.startPointX0}`);
+        }
+        if (!preRaceAudit.creditsText.includes('Low-Poly Wooden Bench') || !preRaceAudit.creditsText.includes('Stylized Fish')
+            || !preRaceAudit.aboutText.includes('Low-Poly Wooden Bench') || !preRaceAudit.aboutText.includes('Stylized Fish')) {
+            throw new Error('Missing CC BY 4.0 credits in APP_INFO or About modal');
+        }
         for (let i = 0; i < preRaceAudit.racers.length; i++) {
             const r = preRaceAudit.racers[i];
             if (!r.usingGLB) throw new Error(`Duck #${r.id} is NOT using GLB`);
@@ -265,6 +285,12 @@ async function runBrowserTests() {
             for (const h of activeHazards) {
                 if (h.hitRacers) h.hitRacers.clear();
                 h.scattered = false;
+                if (h.type === 'reed') {
+                    h.bendFactor = 0;
+                    h.squashPhase = 'idle';
+                    h.squashTimer = 0;
+                    updateHazardAnimations(0.016, 0);
+                }
             }
             resetRacersToStartGrid();
             return res;
@@ -275,6 +301,94 @@ async function runBrowserTests() {
         }
         if (rockDeflection.maxLatShift <= 4.0 || rockDeflection.prefShift <= 4.0 || !rockDeflection.hitSlowdown || !rockDeflection.passedRock) {
             throw new Error(`Rock deflection assertion failed: ${JSON.stringify(rockDeflection)}`);
+        }
+
+        const reedAndSmoothCheck = await page.evaluate(`(() => {
+            const prevState = raceState;
+            raceState = RACE_STATE.RACING;
+            const reed = activeHazards.find(h => h.type === 'reed');
+            const d0 = ducks[0];
+            const d1 = ducks[1];
+
+            // Test Duck 0 hitting reed -> squash to ~1.0 -> recover to 30%..50% standing -> Duck 1 still gets hit!
+            d0.position.z = reed.z;
+            d0.laneX = reed.laneX;
+            d0.slowdownTimer = 0;
+            d1.position.z = reed.z - 250;
+            d1.slowdownTimer = 0;
+            checkHazardCollisions(10.0);
+            const hit0Slowed = d0.slowdownTimer > 0;
+            for (let k = 0; k < 12; k++) updateHazardAnimations(0.05, 10.0 + k * 0.05);
+            const squashedBend = reed.bendFactor;
+            for (let k = 0; k < 60; k++) updateHazardAnimations(0.10, 11.0 + k * 0.10);
+            const recoveredBend = reed.bendFactor;
+
+            // Now Duck 1 hits the SAME recovered reed
+            d1.position.z = reed.z;
+            d1.laneX = reed.laneX;
+            checkHazardCollisions(18.0);
+            const hit1Slowed = d1.slowdownTimer > 0;
+            const hitCount = reed.hitRacers.size;
+            for (let k = 0; k < 10; k++) updateHazardAnimations(0.05, 18.0 + k * 0.05);
+            const reSquashedBend = reed.bendFactor;
+
+            // Smoothness check: step Duck 0 in clean water for 30 frames (dt=1/60) & check max single-frame angular delta
+            d0.position.z = 100;
+            d0.laneX = -45;
+            d0.preferredX = -45;
+            d0.lateralVel = 0;
+            d0.bounceVelZ = 0;
+            d0.swerveRoll = 0;
+            d0.swerveYaw = 0;
+            d0.bounceSquash = 0;
+            d0.slowdownTimer = 0;
+            d0.currentSpeed = d0.baseSpeed;
+            d0.update(1 / 60, 30.0);
+            let prevRx = d0.kartTiltGroup.rotation.x;
+            let prevRy = d0.kartTiltGroup.rotation.y;
+            let prevRz = d0.kartTiltGroup.rotation.z;
+            let maxRotDelta = 0;
+            for (let k = 1; k <= 30; k++) {
+                d0.update(1 / 60, 30.0 + k / 60);
+                maxRotDelta = Math.max(
+                    maxRotDelta,
+                    Math.abs(d0.kartTiltGroup.rotation.x - prevRx),
+                    Math.abs(d0.kartTiltGroup.rotation.y - prevRy),
+                    Math.abs(d0.kartTiltGroup.rotation.z - prevRz)
+                );
+                prevRx = d0.kartTiltGroup.rotation.x;
+                prevRy = d0.kartTiltGroup.rotation.y;
+                prevRz = d0.kartTiltGroup.rotation.z;
+            }
+
+            raceState = prevState;
+            for (const h of activeHazards) {
+                if (h.hitRacers) h.hitRacers.clear();
+                h.scattered = false;
+                if (h.type === 'reed') {
+                    h.bendFactor = 0;
+                    h.squashPhase = 'idle';
+                    h.squashTimer = 0;
+                    for (const st of h.stalks) {
+                        st.bendX = 0;
+                        st.bendZ = 0;
+                        st.pivot.scale.y = 1;
+                    }
+                    updateHazardAnimations(0.016, 0);
+                }
+            }
+            resetRacersToStartGrid();
+            return { hit0Slowed, squashedBend, recoveredBend, hit1Slowed, hitCount, reSquashedBend, maxRotDelta };
+        })()`);
+        console.log(`✓ Recovering Reeds & Smooth Motion verified: squash=${reedAndSmoothCheck.squashedBend.toFixed(2)}, recovered=${reedAndSmoothCheck.recoveredBend.toFixed(2)}, reSquash=${reedAndSmoothCheck.reSquashedBend.toFixed(2)}, hitCount=${reedAndSmoothCheck.hitCount}, maxRotDelta=${reedAndSmoothCheck.maxRotDelta.toFixed(4)}`);
+        if (!reedAndSmoothCheck.hit0Slowed || !reedAndSmoothCheck.hit1Slowed || reedAndSmoothCheck.hitCount !== 2) {
+            throw new Error(`Multi-racer reed hit failed: ${JSON.stringify(reedAndSmoothCheck)}`);
+        }
+        if (reedAndSmoothCheck.squashedBend < 0.88 || reedAndSmoothCheck.recoveredBend < 0.50 || reedAndSmoothCheck.recoveredBend > 0.70 || reedAndSmoothCheck.reSquashedBend < 0.85) {
+            throw new Error(`Reed squash/recovery percentages out of bounds: ${JSON.stringify(reedAndSmoothCheck)}`);
+        }
+        if (reedAndSmoothCheck.maxRotDelta >= 0.03) {
+            throw new Error(`Duck rotational jitter too high: ${reedAndSmoothCheck.maxRotDelta}`);
         }
 
         // TEST 3: Start Race, Countdown hold, Full Race & Finish

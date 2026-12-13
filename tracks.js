@@ -142,12 +142,49 @@ const RIVER_TRACKS = [
 // Compatibility alias
 const SPOOKY_TRACKS = RIVER_TRACKS;
 
-// Quintic entrance/exit envelope keeps the start grid (z <= 180) and finish straight (z >= 4080) exact with C2 derivatives.
+// Quintic entrance/exit envelope keeps the start grid (z in [-40, 180]) and finish straight (z >= 4080) exact with C2 derivatives,
+// while sweeping the rear river (z < -40) dramatically off behind the countryside hills and bridges.
 function createRiverProfile(track) {
+    const trackIdx = Math.max(0, RIVER_TRACKS.indexOf(track));
+    const rearDir = (trackIdx % 2 === 0) ? 1 : -1;
     return {
         id: track.id,
         name: track.name,
         getPoint(z) {
+            if (z < -40) {
+                const s = -40 - z;
+                const L = 740;
+                const maxSlope = 1.45;
+                let xMag, dxMag, d2xMag;
+                if (s <= L) {
+                    const u = s / L;
+                    const u2 = u * u;
+                    const u3 = u2 * u;
+                    xMag = L * maxSlope * u3 * u * (2.5 - 3.0 * u + u2);
+                    dxMag = maxSlope * u3 * (10.0 - 15.0 * u + 6.0 * u2);
+                    d2xMag = (maxSlope / L) * 30.0 * u2 * (1.0 - u) * (1.0 - u);
+                } else {
+                    xMag = 0.5 * L * maxSlope + maxSlope * (s - L);
+                    dxMag = maxSlope;
+                    d2xMag = 0;
+                }
+                const rxPos = rearDir * xMag;
+                const slope = -rearDir * dxMag;
+                const d2x = rearDir * d2xMag;
+                const norm = Math.hypot(slope, 1);
+                return {
+                    x: rxPos,
+                    y: 0,
+                    z,
+                    dx: slope,
+                    d2x,
+                    heading: Math.atan(slope),
+                    tangent: new THREE.Vector3(slope / norm, 0, 1 / norm),
+                    right: new THREE.Vector3(1 / norm, 0, -slope / norm),
+                    normal: new THREE.Vector3(-1 / norm, 0, slope / norm),
+                    curvature: d2x / Math.pow(norm, 3)
+                };
+            }
             let e = 1, de = 0, dde = 0;
             const edge = z < 520 ? (z - 180) / 340 : (4080 - z) / 330;
             if (z < 520 || z > 3750) {

@@ -4,7 +4,29 @@ const APP_INFO = {
     title: "Quacky Races",
     version: "Version 2.0 – British River Regatta Edition",
     description: "Developed for Picket Piece Social Club. A real-time 3D WebGL British village river duck racing simulation powered by Three.js. Features include 8 custom racing ducks, animated faceted river water, British riverside cottages & countryside, live telemetry tracking, and dual-screen tote betting.",
-    credits: [],
+    credits: [
+        {
+            title: "Low-Poly Wooden Bench",
+            url: "https://skfb.ly/orW89",
+            author: "nick.3dartist",
+            license: "Creative Commons Attribution",
+            licenseUrl: "http://creativecommons.org/licenses/by/4.0/"
+        },
+        {
+            title: "Stylized Fish",
+            url: "https://skfb.ly/ooUDD",
+            author: "Batuhan13",
+            license: "Creative Commons Attribution",
+            licenseUrl: "http://creativecommons.org/licenses/by/4.0/"
+        },
+        {
+            title: "Low poly Rocks",
+            url: "https://skfb.ly/pwJCw",
+            author: "Logan S.",
+            license: "Creative Commons Attribution",
+            licenseUrl: "http://creativecommons.org/licenses/by/4.0/"
+        }
+    ],
     copyright: `© ${new Date().getFullYear()} Shaun Daubney. All rights reserved.`
 };
 

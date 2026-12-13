@@ -424,6 +424,31 @@
         return out;
     }
 
+    function mergePartsWithGroups(partGroups) {
+        const flat = [];
+        const ranges = [];
+        let cursor = 0;
+        for (let mIdx = 0; mIdx < partGroups.length; mIdx++) {
+            const list = partGroups[mIdx];
+            if (!list || list.length === 0) continue;
+            const start = cursor;
+            let count = 0;
+            for (const g of list) {
+                const vCount = g.attributes.position.count;
+                count += vCount;
+                flat.push(g);
+            }
+            ranges.push([start, count, mIdx]);
+            cursor += count;
+        }
+        const merged = mergeParts(flat);
+        merged.clearGroups();
+        for (const [start, count, mIdx] of ranges) {
+            merged.addGroup(start, count, mIdx);
+        }
+        return merged;
+    }
+
     function createMultiLobeCrownGeometry() {
         // 5 overlapping faceted icosahedron foliage lobes with baked vertical AO (origin near canopy base)
         const specs = [
@@ -608,6 +633,40 @@
         return normalizeForMerge(g, () => col);
     }
 
+    function makeRoundedColoredBox(w, h, d, r, hex, tx = 0, ty = 0, tz = 0, rx = 0, ry = 0, rz = 0) {
+        const bevel = Math.min(r * 0.72, w * 0.30, h * 0.30, d * 0.30);
+        const bw = Math.max(0.08, w - bevel * 2);
+        const bh = Math.max(0.08, h - bevel * 2);
+        const bd = Math.max(0.08, d - bevel * 2);
+        const cr = Math.min(r * 0.55, bw * 0.44, bh * 0.44);
+        const hw = bw * 0.5, hh = bh * 0.5;
+        const shape = new THREE.Shape();
+        shape.moveTo(-hw + cr, -hh);
+        shape.lineTo(hw - cr, -hh);
+        shape.quadraticCurveTo(hw, -hh, hw, -hh + cr);
+        shape.lineTo(hw, hh - cr);
+        shape.quadraticCurveTo(hw, hh, hw - cr, hh);
+        shape.lineTo(-hw + cr, hh);
+        shape.quadraticCurveTo(-hw, hh, -hw, hh - cr);
+        shape.lineTo(-hw, -hh + cr);
+        shape.quadraticCurveTo(-hw, -hh, -hw + cr, -hh);
+        const g = new THREE.ExtrudeGeometry(shape, {
+            depth: bd,
+            bevelEnabled: true,
+            bevelThickness: bevel,
+            bevelSize: bevel,
+            bevelSegments: 3,
+            curveSegments: 6
+        });
+        g.translate(0, 0, -bd * 0.5);
+        if (rx) g.rotateX(rx);
+        if (ry) g.rotateY(ry);
+        if (rz) g.rotateZ(rz);
+        g.translate(tx, ty, tz);
+        const col = hexToLinear(hex);
+        return normalizeForMerge(g, () => col);
+    }
+
     function createRockBoulderGeometry() {
         const g = new THREE.IcosahedronGeometry(1.0, 1);
         const pos = g.attributes.position;
@@ -644,97 +703,123 @@
     }
 
     function createVehicleGeometries() {
-        const addWheel = (parts, x, y, z, r) => {
-            parts.push(makeColoredCyl(r, r, 1.3, 10, 0x1b1e24, x, y, z, 0, 0, Math.PI / 2));
-            parts.push(makeColoredCyl(r * 0.54, r * 0.54, 1.38, 8, 0xc8d0d8, x, y, z, 0, 0, Math.PI / 2));
+        const S = 2.0; // 200% vehicle scale with smooth rounded edges & metallic multi-material groups
+        const makeLampDome = (rx, ry, rz, hex, tx, ty, tz) => {
+            const g = new THREE.SphereGeometry(1.0, 12, 8);
+            g.scale(rx, ry, rz);
+            g.translate(tx, ty, tz);
+            const col = hexToLinear(hex);
+            return normalizeForMerge(g, () => col);
+        };
+        const addWheel = (tires, chromes, paints, x, y, z, r, bodyCol) => {
+            // Rounded wheel-arch eyebrowflare + smooth 16-segment tyre + gleaming chrome hubcap
+            tires.push(makeColoredCyl(r, r, 1.55 * S, 16, 0x191d23, x, y, z, 0, 0, Math.PI / 2));
+            chromes.push(makeColoredCyl(r * 0.56, r * 0.56, 1.66 * S, 14, 0xeef4fa, x, y, z, 0, 0, Math.PI / 2));
+            paints.push(makeColoredCyl(r * 1.16, r * 1.16, 0.65 * S, 14, bodyCol, x * 0.92, y + 0.15 * S, z, 0, 0, Math.PI / 2));
         };
 
         const buildCar = (bodyCol, roofCol, style) => {
-            const parts = [];
+            // Groups: 0=metallic clearcoat paint, 1=gloss tinted glass, 2=chrome trim/bumpers/rims, 3=rubber tires, 4=lamps
+            const paint = [], glass = [], chrome = [], tire = [], lamp = [];
             if (style === 'van') {
-                // Classic two-tone British delivery van (24m long x 10.6m wide x 12m tall)
-                parts.push(makeColoredBox(10.4, 4.8, 22.8, bodyCol, 0, 3.8, 0));
-                parts.push(makeColoredBox(9.8, 4.6, 17.5, roofCol, 0, 8.2, -2.1));
-                parts.push(makeColoredBox(9.4, 3.4, 4.8, 0x263b4d, 0, 7.6, 6.2, -0.25, 0, 0));
-                parts.push(makeColoredBox(5.8, 2.2, 0.5, 0xd8dee6, 0, 3.4, 11.5));
-                parts.push(makeColoredBox(10.8, 1.2, 0.8, 0xbfc6ce, 0, 1.8, 11.5));
-                parts.push(makeColoredBox(10.8, 1.2, 0.8, 0xbfc6ce, 0, 1.8, -11.5));
-                parts.push(makeColoredBox(1.8, 1.4, 0.4, 0xfff5bd, -3.5, 3.8, 11.5));
-                parts.push(makeColoredBox(1.8, 1.4, 0.4, 0xfff5bd, 3.5, 3.8, 11.5));
-                parts.push(makeColoredBox(1.6, 1.4, 0.4, 0xf42834, -3.8, 3.8, -11.5));
-                parts.push(makeColoredBox(1.6, 1.4, 0.4, 0xf42834, 3.8, 3.8, -11.5));
-                for (const [wx, wz] of [[-5.1, 7.2], [5.1, 7.2], [-5.1, -6.8], [5.1, -6.8]]) {
-                    addWheel(parts, wx, 1.9, wz, 1.9);
+                // Rounded two-tone British delivery van (~45.6m L x 20.8m W x 23.6m H)
+                paint.push(makeRoundedColoredBox(10.4 * S, 4.9 * S, 22.8 * S, 1.45 * S, bodyCol, 0, 3.8 * S, 0));
+                paint.push(makeRoundedColoredBox(9.8 * S, 4.8 * S, 17.6 * S, 1.55 * S, roofCol, 0, 8.2 * S, -2.0 * S));
+                paint.push(makeRoundedColoredBox(9.4 * S, 1.2 * S, 22.9 * S, 0.45 * S, roofCol, 0, 5.2 * S, 0));
+                glass.push(makeRoundedColoredBox(9.0 * S, 3.3 * S, 4.6 * S, 0.85 * S, 0x1d3448, 0, 7.6 * S, 6.2 * S, -0.26, 0, 0));
+                glass.push(makeRoundedColoredBox(9.9 * S, 2.5 * S, 4.8 * S, 0.65 * S, 0x1d3448, 0, 7.8 * S, 5.6 * S));
+                chrome.push(makeRoundedColoredBox(5.6 * S, 2.0 * S, 0.7 * S, 0.55 * S, 0xe8eff6, 0, 3.4 * S, 11.4 * S));
+                chrome.push(makeRoundedColoredBox(10.6 * S, 1.15 * S, 1.15 * S, 0.48 * S, 0xdce4ee, 0, 1.85 * S, 11.45 * S));
+                chrome.push(makeRoundedColoredBox(10.6 * S, 1.15 * S, 1.15 * S, 0.48 * S, 0xdce4ee, 0, 1.85 * S, -11.45 * S));
+                chrome.push(makeRoundedColoredBox(0.7 * S, 0.9 * S, 0.5 * S, 0.25 * S, 0xe8eff6, -5.55 * S, 6.3 * S, 6.2 * S));
+                chrome.push(makeRoundedColoredBox(0.7 * S, 0.9 * S, 0.5 * S, 0.25 * S, 0xe8eff6,  5.55 * S, 6.3 * S, 6.2 * S));
+                lamp.push(makeLampDome(0.95 * S, 0.95 * S, 0.45 * S, 0xfff8cf, -3.5 * S, 3.9 * S, 11.42 * S));
+                lamp.push(makeLampDome(0.95 * S, 0.95 * S, 0.45 * S, 0xfff8cf,  3.5 * S, 3.9 * S, 11.42 * S));
+                lamp.push(makeLampDome(0.85 * S, 0.85 * S, 0.40 * S, 0xf62030, -3.7 * S, 3.9 * S, -11.42 * S));
+                lamp.push(makeLampDome(0.85 * S, 0.85 * S, 0.40 * S, 0xf62030,  3.7 * S, 3.9 * S, -11.42 * S));
+                for (const [wx, wz] of [[-5.0 * S, 7.2 * S], [5.0 * S, 7.2 * S], [-5.0 * S, -6.8 * S], [5.0 * S, -6.8 * S]]) {
+                    addWheel(tire, chrome, paint, wx, 1.9 * S, wz, 1.9 * S, bodyCol);
                 }
             } else if (style === 'estate') {
-                // Yellow British Estate Wagon with cream lower stripe (22m x 9.6m x 8.8m)
-                parts.push(makeColoredBox(9.4, 3.6, 21.4, bodyCol, 0, 3.2, 0));
-                parts.push(makeColoredBox(9.6, 1.4, 21.0, roofCol, 0, 2.4, -0.1));
-                parts.push(makeColoredBox(8.6, 3.2, 11.6, 0x24394c, 0, 6.4, -1.8));
-                parts.push(makeColoredBox(8.2, 0.8, 10.6, bodyCol, 0, 8.2, -2.0));
-                parts.push(makeColoredBox(9.8, 1.0, 0.8, 0xcad2da, 0, 1.8, 10.8));
-                parts.push(makeColoredBox(9.8, 1.0, 0.8, 0xcad2da, 0, 1.8, -10.8));
-                parts.push(makeColoredBox(1.6, 1.2, 0.4, 0xfff5bd, -3.2, 3.5, 10.8));
-                parts.push(makeColoredBox(1.6, 1.2, 0.4, 0xfff5bd, 3.2, 3.5, 10.8));
-                parts.push(makeColoredBox(1.5, 1.2, 0.4, 0xf42834, -3.3, 3.5, -10.8));
-                parts.push(makeColoredBox(1.5, 1.2, 0.4, 0xf42834, 3.3, 3.5, -10.8));
-                for (const [wx, wz] of [[-4.7, 6.8], [4.7, 6.8], [-4.7, -6.8], [4.7, -6.8]]) {
-                    addWheel(parts, wx, 1.75, wz, 1.75);
+                // Rounded British Estate Wagon with metallic stripe (~42.8m L x 18.8m W x 17.6m H)
+                paint.push(makeRoundedColoredBox(9.4 * S, 3.8 * S, 21.4 * S, 1.40 * S, bodyCol, 0, 3.2 * S, 0));
+                paint.push(makeRoundedColoredBox(9.6 * S, 1.35 * S, 21.0 * S, 0.55 * S, roofCol, 0, 2.35 * S, -0.1 * S));
+                paint.push(makeRoundedColoredBox(8.2 * S, 1.15 * S, 11.4 * S, 0.85 * S, bodyCol, 0, 8.05 * S, -1.9 * S));
+                glass.push(makeRoundedColoredBox(8.5 * S, 3.1 * S, 11.8 * S, 1.10 * S, 0x1d3448, 0, 6.25 * S, -1.8 * S));
+                glass.push(makeRoundedColoredBox(8.3 * S, 3.0 * S, 4.2 * S, 0.85 * S, 0x1d3448, 0, 6.0 * S, 3.4 * S, -0.34, 0, 0));
+                chrome.push(makeRoundedColoredBox(9.6 * S, 1.05 * S, 1.05 * S, 0.44 * S, 0xdde5ee, 0, 1.85 * S, 10.75 * S));
+                chrome.push(makeRoundedColoredBox(9.6 * S, 1.05 * S, 1.05 * S, 0.44 * S, 0xdde5ee, 0, 1.85 * S, -10.75 * S));
+                chrome.push(makeRoundedColoredBox(4.4 * S, 1.1 * S, 0.55 * S, 0.35 * S, 0xe8eff6, 0, 3.4 * S, 10.72 * S));
+                chrome.push(makeRoundedColoredBox(0.6 * S, 0.8 * S, 0.45 * S, 0.20 * S, 0xe8eff6, -4.9 * S, 5.2 * S, 3.2 * S));
+                chrome.push(makeRoundedColoredBox(0.6 * S, 0.8 * S, 0.45 * S, 0.20 * S, 0xe8eff6,  4.9 * S, 5.2 * S, 3.2 * S));
+                lamp.push(makeLampDome(0.88 * S, 0.80 * S, 0.42 * S, 0xfff8cf, -3.2 * S, 3.55 * S, 10.72 * S));
+                lamp.push(makeLampDome(0.88 * S, 0.80 * S, 0.42 * S, 0xfff8cf,  3.2 * S, 3.55 * S, 10.72 * S));
+                lamp.push(makeLampDome(0.80 * S, 0.72 * S, 0.38 * S, 0xf62030, -3.3 * S, 3.55 * S, -10.72 * S));
+                lamp.push(makeLampDome(0.80 * S, 0.72 * S, 0.38 * S, 0xf62030,  3.3 * S, 3.55 * S, -10.72 * S));
+                for (const [wx, wz] of [[-4.6 * S, 6.8 * S], [4.6 * S, 6.8 * S], [-4.6 * S, -6.8 * S], [4.6 * S, -6.8 * S]]) {
+                    addWheel(tire, chrome, paint, wx, 1.75 * S, wz, 1.75 * S, bodyCol);
                 }
             } else if (style === 'bubble') {
-                // Compact Bubble City Car (14.5m x 8.4m x 8.4m)
-                parts.push(makeColoredBox(8.2, 3.6, 14.0, bodyCol, 0, 3.1, 0));
-                parts.push(makeColoredBox(7.4, 3.4, 8.8, 0x24394c, 0, 6.2, -0.4));
-                parts.push(makeColoredBox(7.2, 0.9, 7.6, roofCol, 0, 8.1, -0.6));
-                parts.push(makeColoredBox(1.5, 1.3, 0.5, 0xfff5bd, -2.8, 3.4, 7.1));
-                parts.push(makeColoredBox(1.5, 1.3, 0.5, 0xfff5bd, 2.8, 3.4, 7.1));
-                parts.push(makeColoredBox(1.4, 1.1, 0.5, 0xf42834, -2.8, 3.4, -7.1));
-                parts.push(makeColoredBox(1.4, 1.1, 0.5, 0xf42834, 2.8, 3.4, -7.1));
-                for (const [wx, wz] of [[-4.0, 4.2], [4.0, 4.2], [-4.0, -4.2], [4.0, -4.2]]) {
-                    addWheel(parts, wx, 1.6, wz, 1.6);
+                // Curvy Retro Bubble City Car (~28.0m L x 16.4m W x 16.8m H)
+                paint.push(makeRoundedColoredBox(8.2 * S, 3.8 * S, 14.0 * S, 1.75 * S, bodyCol, 0, 3.1 * S, 0));
+                paint.push(makeRoundedColoredBox(7.2 * S, 1.15 * S, 8.2 * S, 0.95 * S, roofCol, 0, 7.95 * S, -0.5 * S));
+                glass.push(makeRoundedColoredBox(7.3 * S, 3.2 * S, 8.8 * S, 1.35 * S, 0x1d3448, 0, 6.1 * S, -0.4 * S));
+                chrome.push(makeRoundedColoredBox(8.2 * S, 0.95 * S, 0.95 * S, 0.42 * S, 0xe2eaf2, 0, 1.75 * S, 7.02 * S));
+                chrome.push(makeRoundedColoredBox(8.2 * S, 0.95 * S, 0.95 * S, 0.42 * S, 0xe2eaf2, 0, 1.75 * S, -7.02 * S));
+                chrome.push(makeRoundedColoredBox(0.55 * S, 0.75 * S, 0.4 * S, 0.2 * S, 0xe8eff6, -4.3 * S, 5.1 * S, 2.2 * S));
+                chrome.push(makeRoundedColoredBox(0.55 * S, 0.75 * S, 0.4 * S, 0.2 * S, 0xe8eff6,  4.3 * S, 5.1 * S, 2.2 * S));
+                lamp.push(makeLampDome(0.85 * S, 0.85 * S, 0.45 * S, 0xfff8cf, -2.75 * S, 3.45 * S, 7.05 * S));
+                lamp.push(makeLampDome(0.85 * S, 0.85 * S, 0.45 * S, 0xfff8cf,  2.75 * S, 3.45 * S, 7.05 * S));
+                lamp.push(makeLampDome(0.75 * S, 0.72 * S, 0.40 * S, 0xf62030, -2.75 * S, 3.45 * S, -7.05 * S));
+                lamp.push(makeLampDome(0.75 * S, 0.72 * S, 0.40 * S, 0xf62030,  2.75 * S, 3.45 * S, -7.05 * S));
+                for (const [wx, wz] of [[-4.0 * S, 4.2 * S], [4.0 * S, 4.2 * S], [-4.0 * S, -4.2 * S], [4.0 * S, -4.2 * S]]) {
+                    addWheel(tire, chrome, paint, wx, 1.6 * S, wz, 1.6 * S, bodyCol);
                 }
             } else {
-                // Classic Mini Cooper (18m x 9.2m x 8.6m)
-                parts.push(makeColoredBox(9.0, 3.6, 17.6, bodyCol, 0, 3.1, 0));
-                parts.push(makeColoredBox(8.0, 3.1, 9.8, 0x24394c, 0, 6.2, -1.0));
-                parts.push(makeColoredBox(7.8, 0.9, 9.0, roofCol, 0, 7.9, -1.2));
-                parts.push(makeColoredBox(9.4, 1.0, 0.7, 0xd0d8e0, 0, 1.8, 8.9));
-                parts.push(makeColoredBox(9.4, 1.0, 0.7, 0xd0d8e0, 0, 1.8, -8.9));
-                parts.push(makeColoredBox(1.5, 1.2, 0.4, 0xfff5bd, -3.1, 3.6, 8.9));
-                parts.push(makeColoredBox(1.5, 1.2, 0.4, 0xfff5bd, 3.1, 3.6, 8.9));
-                parts.push(makeColoredBox(1.4, 1.2, 0.4, 0xf42834, -3.1, 3.6, -8.9));
-                parts.push(makeColoredBox(1.4, 1.2, 0.4, 0xf42834, 3.1, 3.6, -8.9));
-                for (const [wx, wz] of [[-4.5, 5.2], [4.5, 5.2], [-4.5, -5.2], [4.5, -5.2]]) {
-                    addWheel(parts, wx, 1.7, wz, 1.7);
+                // Classic Rounded British Mini Cooper (~35.2m L x 18.0m W x 17.2m H)
+                paint.push(makeRoundedColoredBox(9.0 * S, 3.8 * S, 17.6 * S, 1.55 * S, bodyCol, 0, 3.15 * S, 0));
+                paint.push(makeRoundedColoredBox(7.8 * S, 1.10 * S, 9.2 * S, 0.88 * S, roofCol, 0, 7.85 * S, -1.1 * S));
+                glass.push(makeRoundedColoredBox(7.9 * S, 3.0 * S, 9.8 * S, 1.10 * S, 0x1d3448, 0, 6.1 * S, -1.0 * S));
+                glass.push(makeRoundedColoredBox(7.7 * S, 2.8 * S, 3.6 * S, 0.80 * S, 0x1d3448, 0, 5.9 * S, 3.1 * S, -0.30, 0, 0));
+                chrome.push(makeRoundedColoredBox(9.2 * S, 1.0 * S, 0.95 * S, 0.42 * S, 0xe0e8f0, 0, 1.8 * S, 8.85 * S));
+                chrome.push(makeRoundedColoredBox(9.2 * S, 1.0 * S, 0.95 * S, 0.42 * S, 0xe0e8f0, 0, 1.8 * S, -8.85 * S));
+                chrome.push(makeRoundedColoredBox(3.8 * S, 1.2 * S, 0.55 * S, 0.40 * S, 0xe8eff6, 0, 3.4 * S, 8.82 * S));
+                chrome.push(makeRoundedColoredBox(0.6 * S, 0.78 * S, 0.42 * S, 0.2 * S, 0xe8eff6, -4.65 * S, 5.15 * S, 2.8 * S));
+                chrome.push(makeRoundedColoredBox(0.6 * S, 0.78 * S, 0.42 * S, 0.2 * S, 0xe8eff6,  4.65 * S, 5.15 * S, 2.8 * S));
+                lamp.push(makeLampDome(0.86 * S, 0.86 * S, 0.45 * S, 0xfff8cf, -3.1 * S, 3.65 * S, 8.82 * S));
+                lamp.push(makeLampDome(0.86 * S, 0.86 * S, 0.45 * S, 0xfff8cf,  3.1 * S, 3.65 * S, 8.82 * S));
+                lamp.push(makeLampDome(0.76 * S, 0.72 * S, 0.40 * S, 0xf62030, -3.1 * S, 3.65 * S, -8.82 * S));
+                lamp.push(makeLampDome(0.76 * S, 0.72 * S, 0.40 * S, 0xf62030,  3.1 * S, 3.65 * S, -8.82 * S));
+                for (const [wx, wz] of [[-4.4 * S, 5.2 * S], [4.4 * S, 5.2 * S], [-4.4 * S, -5.2 * S], [4.4 * S, -5.2 * S]]) {
+                    addWheel(tire, chrome, paint, wx, 1.7 * S, wz, 1.7 * S, bodyCol);
                 }
             }
-            const merged = mergeParts(parts);
-            merged.computeVertexNormals();
+            const merged = mergePartsWithGroups([paint, glass, chrome, tire, lamp]);
             merged.computeBoundingSphere();
             return merged;
         };
 
-        // Industrial yellow/orange Forklift
-        const fParts = [];
-        fParts.push(makeColoredBox(6.8, 4.4, 9.6, 0xf4b01e, 0, 3.4, -1.2));
-        fParts.push(makeColoredBox(6.4, 4.8, 4.2, 0x2f363e, 0, 7.6, -1.8));
-        fParts.push(makeColoredBox(6.8, 0.7, 6.2, 0x262c34, 0, 10.2, -1.0));
-        fParts.push(makeColoredBox(0.8, 9.2, 0.9, 0x282e36, -2.0, 5.6, 4.2));
-        fParts.push(makeColoredBox(0.8, 9.2, 0.9, 0x282e36,  2.0, 5.6, 4.2));
-        fParts.push(makeColoredBox(0.9, 0.4, 6.2, 0xaab4be, -1.6, 1.0, 7.4));
-        fParts.push(makeColoredBox(0.9, 0.4, 6.2, 0xaab4be,  1.6, 1.0, 7.4));
-        for (const [wx, wz] of [[-3.5, 2.4], [3.5, 2.4], [-3.5, -4.4], [3.5, -4.4]]) {
-            addWheel(fParts, wx, 1.5, wz, 1.5);
+        // Industrial yellow/orange Forklift (rounded 200% scale, metallic clearcoat)
+        const fPaint = [], fGlass = [], fChrome = [], fTire = [], fLamp = [];
+        fPaint.push(makeRoundedColoredBox(6.8 * S, 4.4 * S, 9.6 * S, 1.15 * S, 0xf4ae18, 0, 3.4 * S, -1.2 * S));
+        fGlass.push(makeRoundedColoredBox(6.2 * S, 4.6 * S, 4.2 * S, 0.85 * S, 0x1d3448, 0, 7.6 * S, -1.8 * S));
+        fPaint.push(makeRoundedColoredBox(6.8 * S, 0.9 * S, 6.2 * S, 0.40 * S, 0x262c34, 0, 10.2 * S, -1.0 * S));
+        fTire.push(makeRoundedColoredBox(0.85 * S, 9.2 * S, 0.95 * S, 0.25 * S, 0x282e36, -2.0 * S, 5.6 * S, 4.2 * S));
+        fTire.push(makeRoundedColoredBox(0.85 * S, 9.2 * S, 0.95 * S, 0.25 * S, 0x282e36,  2.0 * S, 5.6 * S, 4.2 * S));
+        fChrome.push(makeRoundedColoredBox(0.9 * S, 0.45 * S, 6.2 * S, 0.15 * S, 0xcad4de, -1.6 * S, 1.0 * S, 7.4 * S));
+        fChrome.push(makeRoundedColoredBox(0.9 * S, 0.45 * S, 6.2 * S, 0.15 * S, 0xcad4de,  1.6 * S, 1.0 * S, 7.4 * S));
+        fLamp.push(makeLampDome(0.45 * S, 0.45 * S, 0.30 * S, 0xffaa18, 0, 10.9 * S, -1.5 * S));
+        for (const [wx, wz] of [[-3.5 * S, 2.4 * S], [3.5 * S, 2.4 * S], [-3.5 * S, -4.4 * S], [3.5 * S, -4.4 * S]]) {
+            addWheel(fTire, fChrome, fPaint, wx, 1.5 * S, wz, 1.5 * S, 0xf4ae18);
         }
-        const forklift = mergeParts(fParts);
-        forklift.computeVertexNormals();
+        const forklift = mergePartsWithGroups([fPaint, fGlass, fChrome, fTire, fLamp]);
         forklift.computeBoundingSphere();
 
         return {
-            miniCooper: buildCar(0xd62834, 0xf4f5f7, 'mini'),
-            bubbleCar: buildCar(0x38c2b8, 0xd8e0e6, 'bubble'),
-            estateCar: buildCar(0xf0bd32, 0xf4f2e8, 'estate'),
-            deliveryVan: buildCar(0xf07822, 0xf4efe2, 'van'),
+            miniCooper: buildCar(0xdc1e2e, 0xf5f7fa, 'mini'),
+            bubbleCar: buildCar(0x1eb8b4, 0xdce4ec, 'bubble'),
+            estateCar: buildCar(0xebb422, 0xf6f3ea, 'estate'),
+            deliveryVan: buildCar(0xec6b18, 0xf7f2e4, 'van'),
             forklift
         };
     }
@@ -1124,9 +1209,9 @@
             const nx = Math.abs(norm.getX(i));
             const ny = Math.abs(norm.getY(i));
             const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
-            if (ny > 0.65) uv.setXY(i, px / 12, pz / 12);
-            else if (nx > 0.65) uv.setXY(i, pz / 12, py / 12);
-            else uv.setXY(i, px / 12, py / 12);
+            if (ny > 0.65) uv.setXY(i, px / 44, pz / 44);
+            else if (nx > 0.65) uv.setXY(i, pz / 44, py / 44);
+            else uv.setXY(i, px / 44, py / 44);
         }
         uv.needsUpdate = true;
 
@@ -1146,7 +1231,7 @@
         const wPos = parapetGeo.attributes.position;
         const wUv = parapetGeo.attributes.uv;
         for (let i = 0; i < wPos.count; i++) {
-            wUv.setXY(i, wPos.getX(i) / 10, wPos.getY(i) / 10);
+            wUv.setXY(i, wPos.getX(i) / 38, wPos.getY(i) / 38);
         }
         wUv.needsUpdate = true;
 
@@ -1176,6 +1261,7 @@
             this.bridgesGroup = new THREE.Group();
             this.sidingsGroup = new THREE.Group();
             this.sceneryGroup = new THREE.Group();
+            this.benchGroup = new THREE.Group();
             this.trafficGroup = new THREE.Group();
             this.cloudsGroup = new THREE.Group();
             this.troutGroup = new THREE.Group();
@@ -1192,6 +1278,8 @@
             this.cloudItems = [];
             this.trafficItems = [];
             this.trafficLights = [];
+            this.benchParts = null;
+            this.benchTransforms = [];
 
             this.lilyPadTemplate = null;
             this.reedTemplate = null;
@@ -1201,6 +1289,7 @@
             this.rockCollarTex = null;
             this.rockCollarGeo = null;
             this.troutTemplate = null;
+            this.troutAnimations = [];
             this.fallbackTroutTemplate = null;
             this.troutItems = [];
             this.nextTroutJumpTime = 2.0;
@@ -1233,6 +1322,7 @@
                 this.bridgesGroup,
                 this.sidingsGroup,
                 this.sceneryGroup,
+                this.benchGroup,
                 this.trafficGroup,
                 this.cloudsGroup,
                 this.troutGroup,
@@ -1343,6 +1433,14 @@
                 metalness: 0.02,
                 envMapIntensity: 0.25
             });
+            this.materials.bridgeStone = new THREE.MeshStandardMaterial({
+                map: this.textures.stone,
+                normalMap: this.textures.stoneNormal,
+                normalScale: new THREE.Vector2(1.45, 1.45),
+                roughness: 0.84,
+                metalness: 0.02,
+                envMapIntensity: 0.28
+            });
             this.materials.timber = new THREE.MeshStandardMaterial({
                 map: this.textures.timber,
                 normalMap: this.textures.timberNormal,
@@ -1449,6 +1547,53 @@
                 metalness: 0.14,
                 envMapIntensity: 0.65
             });
+            this.materials.vehiclePaint = new THREE.MeshPhysicalMaterial({
+                color: 0xffffff,
+                vertexColors: true,
+                metalness: 0.62,
+                roughness: 0.16,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.08,
+                envMapIntensity: 1.65
+            });
+            this.materials.vehicleGlass = new THREE.MeshPhysicalMaterial({
+                color: 0x1b3348,
+                metalness: 0.35,
+                roughness: 0.07,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.05,
+                envMapIntensity: 1.85
+            });
+            this.materials.vehicleChrome = new THREE.MeshPhysicalMaterial({
+                color: 0xeaf0f6,
+                metalness: 0.92,
+                roughness: 0.11,
+                clearcoat: 0.65,
+                clearcoatRoughness: 0.10,
+                envMapIntensity: 1.70
+            });
+            this.materials.vehicleTire = new THREE.MeshStandardMaterial({
+                color: 0x191d23,
+                metalness: 0.05,
+                roughness: 0.85,
+                envMapIntensity: 0.25
+            });
+            this.materials.vehicleLamp = new THREE.MeshPhysicalMaterial({
+                color: 0xffffff,
+                vertexColors: true,
+                roughness: 0.10,
+                metalness: 0.12,
+                clearcoat: 1.0,
+                emissive: 0x262216,
+                envMapIntensity: 1.45
+            });
+            this.materials.vehicleMulti = [
+                this.materials.vehiclePaint,
+                this.materials.vehicleGlass,
+                this.materials.vehicleChrome,
+                this.materials.vehicleTire,
+                this.materials.vehicleLamp
+            ];
             this.materials.corrugatedMetal = new THREE.MeshStandardMaterial({
                 color: 0xffffff,
                 normalMap: this.textures.timberNormal,
@@ -1883,9 +2028,9 @@
             const wUv = new Float32Array(count * wVertsPerRow * 2);
             const wIdx = [];
 
-            // 2. Heavy Timber Retaining Banks (y = -1.8 .. 7.2m, thickness 4.2m -> offset 60 .. 64.2m)
+            // 2. Heavy Timber Retaining Banks (y = -3.2 .. 7.2m, thickness 4.2m -> offset 60 .. 64.2m)
             const bankH = 7.2;
-            const bankBot = -1.8;
+            const bankBot = -3.2;
             const wallThick = 4.2;
             const pathInner = halfW + wallThick; // 64.2m
             const lBankPos = new Float32Array(count * 4 * 3), lBankUv = new Float32Array(count * 4 * 2), lBankIdx = [];
@@ -1896,22 +2041,22 @@
             const lPathPos = new Float32Array(count * 2 * 3), lPathUv = new Float32Array(count * 2 * 2), lPathIdx = [];
             const rPathPos = new Float32Array(count * 2 * 3), rPathUv = new Float32Array(count * 2 * 2), rPathIdx = [];
 
-            // 4. Grass Verge & Bridge Landing Strip (offset 84.0 .. 106.0m, y = 7.2m)
-            const roadInner = 106.0;
+            // 4. Grass Verge & Bridge Landing Strip (offset 84.0 .. 104.0m, y = 7.2m)
+            const roadInner = 104.0;
             const lVergePos = new Float32Array(count * 2 * 3), lVergeUv = new Float32Array(count * 2 * 2), lVergeIdx = [];
             const rVergePos = new Float32Array(count * 2 * 3), rVergeUv = new Float32Array(count * 2 * 2), rVergeIdx = [];
 
-            // 5. Two-Lane British Asphalt Road (offset 106.0 .. 142.0m, y = 7.26m)
-            const roadOuter = 142.0;
+            // 5. Two-Lane British Asphalt Road (offset 104.0 .. 152.0m, 48m wide for 200% vehicles, y = 7.26m)
+            const roadOuter = 152.0;
             const lRoadPos = new Float32Array(count * 2 * 3), lRoadUv = new Float32Array(count * 2 * 2), lRoadIdx = [];
             const rRoadPos = new Float32Array(count * 2 * 3), rRoadUv = new Float32Array(count * 2 * 2), rRoadIdx = [];
 
-            // 6. Front Cobble Sidewalk (offset 142.0 .. 154.0m, y = 7.25m)
-            const walkOuter = 154.0;
+            // 6. Front Cobble Sidewalk (offset 152.0 .. 164.0m, y = 7.25m)
+            const walkOuter = 164.0;
             const lWalkPos = new Float32Array(count * 2 * 3), lWalkUv = new Float32Array(count * 2 * 2), lWalkIdx = [];
             const rWalkPos = new Float32Array(count * 2 * 3), rWalkUv = new Float32Array(count * 2 * 2), rWalkIdx = [];
 
-            // 7. Tier-1 Lush British Meadow Shelf (offset 154.0 .. 335.0m + cliffWave, y = 7.25 -> 11.5m)
+            // 7. Tier-1 Lush British Meadow Shelf (offset 164.0 .. 335.0m + cliffWave, y = 7.25 -> 11.5m)
             const t1BaseOuter = 335.0;
             const t1OuterY = 11.5;
             const lM1Pos = new Float32Array(count * 2 * 3), lM1Uv = new Float32Array(count * 2 * 2), lM1Idx = [];
@@ -1959,11 +2104,29 @@
                 const rx = pt.right.x;
                 const rz = pt.right.z;
 
+                const rearBlend = (z < -40) ? Math.min(1.0, (-40 - z) / 260.0) : 0.0;
+                const innerBendL = (-pt.d2x > 0.0004 || (rearBlend > 0 && pt.x < -1.0)) ? rearBlend : 0.0;
+                const innerBendR = ( pt.d2x > 0.0004 || (rearBlend > 0 && pt.x >  1.0)) ? rearBlend : 0.0;
+                const blendRight = (blendAmt, k) => {
+                    if (blendAmt <= 0) return [rx, rz];
+                    const b = Math.min(1.0, blendAmt * k);
+                    const bx = THREE.MathUtils.lerp(rx, 1.0, b);
+                    const bz = THREE.MathUtils.lerp(rz, 0.0, b);
+                    const bn = Math.hypot(bx, bz) || 1.0;
+                    return [bx / bn, bz / bn];
+                };
+                const [m2RxL, m2RzL] = blendRight(innerBendL, 0.65);
+                const [m2RxR, m2RzR] = blendRight(innerBendR, 0.65);
+                const [c2RxL, c2RzL] = blendRight(innerBendL, 0.85);
+                const [c2RxR, c2RzR] = blendRight(innerBendR, 0.85);
+                const [hRxL, hRzL] = blendRight(innerBendL, 1.0);
+                const [hRxR, hRzR] = blendRight(innerBendR, 1.0);
+
                 // Craggy organic cliff meander + rocky buttress variation
                 const cliffWaveL = Math.sin(z * 0.0045 + trackSeed) * 12.0 + Math.cos(z * 0.013) * 5.5 + Math.sin(z * 0.037 + 0.7) * 3.2;
                 const cliffWaveR = Math.sin(z * 0.0042 + trackSeed + 2.1) * 12.0 + Math.cos(z * 0.012 + 1.1) * 5.5 + Math.cos(z * 0.035 + 1.9) * 3.2;
 
-                // Water surface & Sculpted Pebble Riverbed
+                // Water surface & Deepened Sculpted Pebble Riverbed (for 600%-sized stylized fish!)
                 for (let c = 0; c <= wCols; c++) {
                     const u = c / wCols;
                     const lat = (u - 0.5) * 2.0 * halfW;
@@ -1975,7 +2138,7 @@
                     wPos[idx * 3 + 2] = wz;
 
                     const depthCurve = Math.sin(u * Math.PI);
-                    const bedY = -0.65 - Math.pow(depthCurve, 0.75) * 3.85;
+                    const bedY = -1.40 - Math.pow(depthCurve, 0.68) * 12.60;
                     bedPos[idx * 3] = wx;
                     bedPos[idx * 3 + 1] = bedY;
                     bedPos[idx * 3 + 2] = wz;
@@ -2012,7 +2175,7 @@
                 rPathPos[v2*3]=roX; rPathPos[v2*3+1]=bankH; rPathPos[v2*3+2]=roZ; rPathUv[v2*2]=0; rPathUv[v2*2+1]=pathV;
                 rPathPos[(v2+1)*3]=rpOX; rPathPos[(v2+1)*3+1]=bankH; rPathPos[(v2+1)*3+2]=rpOZ; rPathUv[(v2+1)*2]=pathU; rPathUv[(v2+1)*2+1]=pathV;
 
-                // Grass Verge & Bridge Landing Strip (84.0 .. 106.0m)
+                // Grass Verge & Bridge Landing Strip (84.0 .. 104.0m)
                 const vV = z / 64.0;
                 const vU = (roadInner - pathOuter) / 64.0;
                 const lvOX = pt.x - roadInner * rx, lvOZ = pt.z - roadInner * rz;
@@ -2022,8 +2185,8 @@
                 rVergePos[v2*3]=rpOX; rVergePos[v2*3+1]=bankH; rVergePos[v2*3+2]=rpOZ; rVergeUv[v2*2]=0; rVergeUv[v2*2+1]=vV;
                 rVergePos[(v2+1)*3]=rvOX; rVergePos[(v2+1)*3+1]=bankH; rVergePos[(v2+1)*3+2]=rvOZ; rVergeUv[(v2+1)*2]=vU; rVergeUv[(v2+1)*2+1]=vV;
 
-                // 2-Lane British Asphalt Road (106.0 .. 142.0m, y = 7.26m, UV.x = 0..1 across kerbs)
-                const rV = z / 38.0;
+                // 2-Lane British Asphalt Road (104.0 .. 152.0m, y = 7.26m, UV.x = 0..1 across kerbs)
+                const rV = z / 46.0;
                 const lrOX = pt.x - roadOuter * rx, lrOZ = pt.z - roadOuter * rz;
                 const rrOX = pt.x + roadOuter * rx, rrOZ = pt.z + roadOuter * rz;
                 lRoadPos[v2*3]=lvOX; lRoadPos[v2*3+1]=7.26; lRoadPos[v2*3+2]=lvOZ; lRoadUv[v2*2]=0.0; lRoadUv[v2*2+1]=rV;
@@ -2031,7 +2194,7 @@
                 rRoadPos[v2*3]=rvOX; rRoadPos[v2*3+1]=7.26; rRoadPos[v2*3+2]=rvOZ; rRoadUv[v2*2]=0.0; rRoadUv[v2*2+1]=rV;
                 rRoadPos[(v2+1)*3]=rrOX; rRoadPos[(v2+1)*3+1]=7.26; rRoadPos[(v2+1)*3+2]=rrOZ; rRoadUv[(v2+1)*2]=1.0; rRoadUv[(v2+1)*2+1]=rV;
 
-                // Front Cobble Footpath / Sidewalk (142.0 .. 154.0m)
+                // Front Cobble Footpath / Sidewalk (152.0 .. 164.0m)
                 const wkU = (walkOuter - roadOuter) / 28.0;
                 const lwOX = pt.x - walkOuter * rx, lwOZ = pt.z - walkOuter * rz;
                 const rwOX = pt.x + walkOuter * rx, rwOZ = pt.z + walkOuter * rz;
@@ -2040,7 +2203,7 @@
                 rWalkPos[v2*3]=rrOX; rWalkPos[v2*3+1]=7.25; rWalkPos[v2*3+2]=rrOZ; rWalkUv[v2*2]=0; rWalkUv[v2*2+1]=pathV;
                 rWalkPos[(v2+1)*3]=rwOX; rWalkPos[(v2+1)*3+1]=7.25; rWalkPos[(v2+1)*3+2]=rwOZ; rWalkUv[(v2+1)*2]=wkU; rWalkUv[(v2+1)*2+1]=pathV;
 
-                // Tier-1 Lush Meadow Shelf (154.0 .. 335.0m + cliffWave)
+                // Tier-1 Lush Meadow Shelf (164.0 .. 335.0m + cliffWave)
                 const t1OutL = t1BaseOuter + cliffWaveL;
                 const t1OutR = t1BaseOuter + cliffWaveR;
                 const m1V = z / 68.0;
@@ -2079,8 +2242,8 @@
                 const t2OutL = t2BaseOuter + cliffWaveL * 0.7;
                 const t2OutR = t2BaseOuter + cliffWaveR * 0.7;
                 const m2V = z / 76.0;
-                const lm2X = pt.x - t2OutL * rx, lm2Z = pt.z - t2OutL * rz;
-                const rm2X = pt.x + t2OutR * rx, rm2Z = pt.z + t2OutR * rz;
+                const lm2X = pt.x - t2OutL * m2RxL, lm2Z = pt.z - t2OutL * m2RzL;
+                const rm2X = pt.x + t2OutR * m2RxR, rm2Z = pt.z + t2OutR * m2RzR;
                 lM2Pos[v2*3]=lc1X; lM2Pos[v2*3+1]=t2InnerY; lM2Pos[v2*3+2]=lc1Z; lM2Uv[v2*2]=0; lM2Uv[v2*2+1]=m2V;
                 lM2Pos[(v2+1)*3]=lm2X; lM2Pos[(v2+1)*3+1]=t2OuterY; lM2Pos[(v2+1)*3+2]=lm2Z; lM2Uv[(v2+1)*2]=-(t2OutL-t2InL)/76.0; lM2Uv[(v2+1)*2+1]=m2V;
                 rM2Pos[v2*3]=rc1X; rM2Pos[v2*3+1]=t2InnerY; rM2Pos[v2*3+2]=rc1Z; rM2Uv[v2*2]=0; rM2Uv[v2*2+1]=m2V;
@@ -2089,8 +2252,8 @@
                 // Cliff 2 Upper Craggy Bluff (rising y = 76 -> 142) + Overhanging Grass Lip 2
                 const uInL = upperHillStart + cliffWaveL * 0.6;
                 const uInR = upperHillStart + cliffWaveR * 0.6;
-                const lc2X = pt.x - uInL * rx, lc2Z = pt.z - uInL * rz;
-                const rc2X = pt.x + uInR * rx, rc2Z = pt.z + uInR * rz;
+                const lc2X = pt.x - uInL * c2RxL, lc2Z = pt.z - uInL * c2RzL;
+                const rc2X = pt.x + uInR * c2RxR, rc2Z = pt.z + uInR * c2RzR;
                 const c2U = z / 68.0;
                 lC2Pos[v2*3]=lm2X; lC2Pos[v2*3+1]=t2OuterY-0.3; lC2Pos[v2*3+2]=lm2Z; lC2Uv[v2*2]=c2U; lC2Uv[v2*2+1]=0.0;
                 lC2Pos[(v2+1)*3]=lc2X; lC2Pos[(v2+1)*3+1]=upperHillY; lC2Pos[(v2+1)*3+2]=lc2Z; lC2Uv[(v2+1)*2]=c2U; lC2Uv[(v2+1)*2+1]=1.8;
@@ -2099,12 +2262,12 @@
 
                 const lip2EdgeL = uInL - 6.0, lip2EdgeR = uInR - 6.0;
                 lLip2Pos[v3*3]=lc2X; lLip2Pos[v3*3+1]=upperHillY+0.35; lLip2Pos[v3*3+2]=lc2Z; lLip2Uv[v3*2]=c2U; lLip2Uv[v3*2+1]=1;
-                lLip2Pos[(v3+1)*3]=pt.x-lip2EdgeL*rx; lLip2Pos[(v3+1)*3+1]=upperHillY+0.65; lLip2Pos[(v3+1)*3+2]=pt.z-lip2EdgeL*rz; lLip2Uv[(v3+1)*2]=c2U; lLip2Uv[(v3+1)*2+1]=0.5;
-                lLip2Pos[(v3+2)*3]=pt.x-(lip2EdgeL+1.2)*rx; lLip2Pos[(v3+2)*3+1]=upperHillY-5.4; lLip2Pos[(v3+2)*3+2]=pt.z-(lip2EdgeL+1.2)*rz; lLip2Uv[(v3+2)*2]=c2U; lLip2Uv[(v3+2)*2+1]=0;
+                lLip2Pos[(v3+1)*3]=pt.x-lip2EdgeL*c2RxL; lLip2Pos[(v3+1)*3+1]=upperHillY+0.65; lLip2Pos[(v3+1)*3+2]=pt.z-lip2EdgeL*c2RzL; lLip2Uv[(v3+1)*2]=c2U; lLip2Uv[(v3+1)*2+1]=0.5;
+                lLip2Pos[(v3+2)*3]=pt.x-(lip2EdgeL+1.2)*c2RxL; lLip2Pos[(v3+2)*3+1]=upperHillY-5.4; lLip2Pos[(v3+2)*3+2]=pt.z-(lip2EdgeL+1.2)*c2RzL; lLip2Uv[(v3+2)*2]=c2U; lLip2Uv[(v3+2)*2+1]=0;
 
                 rLip2Pos[v3*3]=rc2X; rLip2Pos[v3*3+1]=upperHillY+0.35; rLip2Pos[v3*3+2]=rc2Z; rLip2Uv[v3*2]=c2U; rLip2Uv[v3*2+1]=1;
-                rLip2Pos[(v3+1)*3]=pt.x+lip2EdgeR*rx; rLip2Pos[(v3+1)*3+1]=upperHillY+0.65; rLip2Pos[(v3+1)*3+2]=pt.z+lip2EdgeR*rz; rLip2Uv[(v3+1)*2]=c2U; rLip2Uv[(v3+1)*2+1]=0.5;
-                rLip2Pos[(v3+2)*3]=pt.x+(lip2EdgeR+1.2)*rx; rLip2Pos[(v3+2)*3+1]=upperHillY-5.4; rLip2Pos[(v3+2)*3+2]=pt.z+(lip2EdgeR+1.2)*rz; rLip2Uv[(v3+2)*2]=c2U; rLip2Uv[(v3+2)*2+1]=0;
+                rLip2Pos[(v3+1)*3]=pt.x+lip2EdgeR*c2RxR; rLip2Pos[(v3+1)*3+1]=upperHillY+0.65; rLip2Pos[(v3+1)*3+2]=pt.z+lip2EdgeR*c2RzR; rLip2Uv[(v3+1)*2]=c2U; rLip2Uv[(v3+1)*2+1]=0.5;
+                rLip2Pos[(v3+2)*3]=pt.x+(lip2EdgeR+1.2)*c2RxR; rLip2Pos[(v3+2)*3+1]=upperHillY-5.4; rLip2Pos[(v3+2)*3+2]=pt.z+(lip2EdgeR+1.2)*c2RzR; rLip2Uv[(v3+2)*2]=c2U; rLip2Uv[(v3+2)*2+1]=0;
 
                 // Layered Rolling Distant Hills
                 for (let b = 0; b < hCols; b++) {
@@ -2112,16 +2275,20 @@
                     const hIdx = i * hCols + b;
                     const offUseL = (b === 0) ? uInL : off;
                     const offUseR = (b === 0) ? uInR : off;
+                    const hxL = (b === 0) ? c2RxL : hRxL;
+                    const hzL = (b === 0) ? c2RzL : hRzL;
+                    const hxR = (b === 0) ? c2RxR : hRxR;
+                    const hzR = (b === 0) ? c2RzR : hRzR;
                     const lH = (b === 0) ? upperHillY : (baseY + Math.sin(z * 0.0026 + trackSeed + b * 0.7) * amp1 + Math.cos(z * 0.0058 - b) * amp2);
                     const rH = (b === 0) ? upperHillY : (baseY + Math.sin(z * 0.0024 + trackSeed + 2.4 + b * 0.9) * amp1 + Math.cos(z * 0.0054 + 1.3 + b) * amp2);
 
-                    lHillPos[hIdx * 3]     = pt.x - offUseL * rx;
+                    lHillPos[hIdx * 3]     = pt.x - offUseL * hxL;
                     lHillPos[hIdx * 3 + 1] = lH;
-                    lHillPos[hIdx * 3 + 2] = pt.z - offUseL * rz;
+                    lHillPos[hIdx * 3 + 2] = pt.z - offUseL * hzL;
 
-                    rHillPos[hIdx * 3]     = pt.x + offUseR * rx;
+                    rHillPos[hIdx * 3]     = pt.x + offUseR * hxR;
                     rHillPos[hIdx * 3 + 1] = rH;
-                    rHillPos[hIdx * 3 + 2] = pt.z + offUseR * rz;
+                    rHillPos[hIdx * 3 + 2] = pt.z + offUseR * hzR;
                 }
 
                 if (i < count - 1) {
@@ -2294,6 +2461,9 @@
 
         buildVillageAndProps(track, profile, raceDistance) {
             this.disposeSceneryGroup();
+            this.benchGroup.children.forEach(m => { if (typeof m.dispose === 'function') m.dispose(); });
+            this.benchGroup.clear();
+            this.benchTransforms = [];
             this.bridgesGroup.clear();
             this.sidingsGroup.clear();
             this.trafficGroup.children.forEach(m => { if (typeof m.dispose === 'function') m.dispose(); });
@@ -2404,6 +2574,7 @@
                         plainTarmac: this.materials.plainTarmac,
                         chromeSculpture: this.materials.chromeSculpture,
                         vertexColorPbr: this.materials.vertexColorPbr,
+                        vehicleMulti: this.materials.vehicleMulti,
                         corrugatedMetal: this.materials.corrugatedMetal,
                         cloud: this.materials.cloud
                     }
@@ -2429,7 +2600,7 @@
             const rng = createSeededRandom((RIVER_TRACKS.indexOf(track) + 1) * 8191);
             const trackSeed = (RIVER_TRACKS.indexOf(track) + 1) * 1.37;
             const isNearBridge = (z) => this.bridgeZPositions.some(bz => Math.abs(z - bz) < 62);
-            const tier1Y = (off) => 7.25 + THREE.MathUtils.clamp((off - 154.0) / (335.0 - 154.0), 0, 1) * (11.5 - 7.25);
+            const tier1Y = (off) => 7.25 + THREE.MathUtils.clamp((off - 164.0) / (335.0 - 164.0), 0, 1) * (11.5 - 7.25);
             const tier2Y = (off) => 66.0 + THREE.MathUtils.clamp((off - 372.0) / (580.0 - 372.0), 0, 1) * (76.0 - 66.0);
 
             // Special residential-punctuating zones (~17% coverage, preserving ~83% British village & countryside)
@@ -2444,20 +2615,20 @@
             };
 
             // 1. Heavy Timber Embankment Pilings (every 10m along bank edges, y = 8.4m) + Deep Underwater Pebbles & River Weeds
-            for (let z = -560; z <= raceDistance + 420; z += 10) {
+            for (let z = -1260; z <= raceDistance + 420; z += 10) {
                 const pt = profile.getPoint(z);
                 for (const side of [-1, 1]) {
                     const px = pt.x + side * 60.5 * pt.right.x;
                     const pz = pt.z + side * 60.5 * pt.right.z;
-                    addInst('woodTrim', 'box', px, 3.6, pz, 1.4, 9.4, 1.4, 0x6b472b, 0, pt.heading, 0, false);
+                    addInst('woodTrim', 'box', px, 2.8, pz, 1.4, 11.0, 1.4, 0x6b472b, 0, pt.heading, 0, false);
 
                     // Deep underwater riverbed pebbles & aquatic grass strictly beneath the translucent surface (never non-colliding hazards)
-                    if (z >= -280 && z <= raceDistance + 280 && (Math.abs(z) % 30 === 0)) {
+                    if (z >= -480 && z <= raceDistance + 280 && (Math.abs(z) % 30 === 0)) {
                         if (rng() > 0.25) {
                             const pLat = 6 + rng() * 46;
                             const pDepthU = 0.5 + (side * pLat) / 120.0;
-                            const pBedDepth = -0.65 - Math.pow(Math.sin(pDepthU * Math.PI), 0.75) * 3.85;
-                            const pScale = 0.85 + rng() * 0.60;
+                            const pBedDepth = -1.40 - Math.pow(Math.sin(pDepthU * Math.PI), 0.68) * 12.60;
+                            const pScale = 1.35 + rng() * 0.90;
                             const pCol = (rng() > 0.5) ? 0x5d827a : 0x6b8878;
                             addInst(
                                 'cliffStrata', 'rockBoulder',
@@ -2471,15 +2642,15 @@
                         if (rng() > 0.22) {
                             const wLat = 8 + rng() * 44;
                             const wDepthU = 0.5 + (side * wLat) / 120.0;
-                            const wBedDepth = -0.65 - Math.pow(Math.sin(wDepthU * Math.PI), 0.75) * 3.85;
-                            const maxWeedH = Math.max(0.75, -wBedDepth - 0.62);
-                            const weedH = Math.min(maxWeedH, 1.85 + rng() * 1.35);
-                            const weedW = 1.6 + rng() * 1.1;
+                            const wBedDepth = -1.40 - Math.pow(Math.sin(wDepthU * Math.PI), 0.68) * 12.60;
+                            const maxWeedH = Math.max(1.2, -wBedDepth - 1.2);
+                            const weedH = Math.min(maxWeedH, 3.0 + rng() * 2.2);
+                            const weedW = 2.0 + rng() * 1.4;
                             const weedCol = (rng() > 0.45) ? 0x2d8a5e : 0x389c68;
                             addInst(
                                 'foliageLush', 'riverWeed',
                                 pt.x + side * wLat * pt.right.x,
-                                wBedDepth - 0.08,
+                                wBedDepth - 0.10,
                                 pt.z + side * wLat * pt.right.z,
                                 weedW, weedH, weedW,
                                 weedCol, 0, rng() * 6.28, 0, false
@@ -2676,7 +2847,7 @@
             };
 
             // 4. Populate Residential Countryside + Connected Driveways, Street Lights, Towpath Furniture & Cliff Boulders
-            for (let z = -680; z <= raceDistance + 520; z += 156) {
+            for (let z = -1260; z <= raceDistance + 520; z += 156) {
                 if (isNearBridge(z) || Math.abs(z + 460) < 62) continue;
                 const pt = profile.getPoint(z);
 
@@ -2693,9 +2864,9 @@
                         const arch = Math.floor(rng() * 5);
                         spawnBritishHouse(hx, hy, hz, riverFaceYaw + (rng() - 0.5) * 0.08, arch, 1.62);
 
-                        // Driveway / garden path connecting front gate (154m) straight to house
-                        const pathMid = (154 + off1 - 24) * 0.5;
-                        const pathLen = Math.max(12, off1 - 24 - 152);
+                        // Driveway / garden path connecting front gate (164m) straight to house
+                        const pathMid = (164 + off1 - 24) * 0.5;
+                        const pathLen = Math.max(12, off1 - 24 - 162);
                         addInst(
                             'plainTarmac', 'box',
                             pt.x + side * pathMid * pt.right.x, tier1Y(pathMid) + 0.06, pt.z + side * pathMid * pt.right.z,
@@ -2706,7 +2877,7 @@
                     // Towering Multi-Lobe Trees beside Tier 1 Houses (90m–140m tall!)
                     for (let ti = 0; ti < 2; ti++) {
                         if (rng() > 0.14) {
-                            const txOff = 176 + rng() * 145;
+                            const txOff = 182 + rng() * 140;
                             const tz = z + 56 + ti * 38 + (rng() - 0.5) * 18;
                             if (!isNearBridge(tz) && Math.abs(tz + 460) >= 62 && !isInSpecialZone(tz, side)) {
                                 const tPt = profile.getPoint(tz);
@@ -2741,30 +2912,37 @@
                         const slPt = profile.getPoint(slZ);
                         addInst(
                             'vertexColorPbr', 'streetLight',
-                            slPt.x + side * 144.2 * slPt.right.x, 7.25, slPt.z + side * 144.2 * slPt.right.z,
+                            slPt.x + side * 154.5 * slPt.right.x, 7.25, slPt.z + side * 154.5 * slPt.right.z,
                             1.0, 1.0, 1.0, 0xffffff, 0, (side === -1) ? slPt.heading : (slPt.heading + Math.PI), 0, false
                         );
                         if (lOff === 0) {
                             addInst(
                                 'vertexColorPbr', 'streetLight',
-                                slPt.x + side * 103.8 * slPt.right.x, 7.22, slPt.z + side * 103.8 * slPt.right.z,
+                                slPt.x + side * 101.8 * slPt.right.x, 7.22, slPt.z + side * 101.8 * slPt.right.z,
                                 1.0, 1.0, 1.0, 0xffffff, 0, (side === -1) ? (slPt.heading + Math.PI) : slPt.heading, 0, false
                             );
                         }
                     }
 
-                    // Riverside Towpath Park Benches, Bushes & Wildflowers (84 .. 96m grass verge)
-                    const benchPt = profile.getPoint(z + 32);
-                    const bx = benchPt.x + side * 83.0 * benchPt.right.x;
-                    const bz = benchPt.z + side * 83.0 * benchPt.right.z;
-                    addInst('woodTrim', 'box', bx, 7.2 + 1.8, bz, 9.5, 1.8, 3.4, 0x936640, 0, riverFaceYaw, 0, false);
-                    addInst('woodTrim', 'box', bx, 7.2 + 3.6, bz, 9.5, 2.0, 0.7, 0x7b5332, 0, riverFaceYaw, 0, false);
+                    // Riverside Wooden Park Benches (models/bench.glb at ~400% size on grass verge facing river)
+                    const benchZ = z + 32;
+                    if (!isNearBridge(benchZ) && Math.abs(benchZ + 460) >= 62) {
+                        const benchPt = profile.getPoint(benchZ);
+                        const benchYaw = (side === -1) ? (benchPt.heading + Math.PI / 2) : (benchPt.heading - Math.PI / 2);
+                        this.benchTransforms.push({
+                            x: benchPt.x + side * 87.5 * benchPt.right.x,
+                            y: 7.22,
+                            z: benchPt.z + side * 87.5 * benchPt.right.z,
+                            yaw: benchYaw,
+                            scale: 5.0
+                        });
+                    }
 
                     for (let fb = 0; fb < 2; fb++) {
                         const fz = z + 18 + fb * 68;
                         if (isNearBridge(fz)) continue;
                         const fPt = profile.getPoint(fz);
-                        const fOff = 89.0 + rng() * 6.0;
+                        const fOff = 94.0 + rng() * 4.5;
                         const fx = fPt.x + side * fOff * fPt.right.x;
                         const fzW = fPt.z + side * fOff * fPt.right.z;
                         addInst('foliageLush', 'bushCluster', fx, 7.0, fzW, 5.2 + rng() * 2.5, 4.6 + rng() * 2.0, 5.2 + rng() * 2.5, 0x4ca23c, 0, rng() * 6, 0, false);
@@ -2867,6 +3045,42 @@
                 addInst('bunting', 'pennant', tx + 5.5, ty + 112, tz, 13.0, 9.0, 1.0, 0xf42941, 0, Math.PI / 2, 0, false);
             }
 
+            // 5b. Showcase Wooden Benches near Start Grid + Lush Rear-Bend Woodland Screen (concealing distant river end behind curves & hills)
+            for (const sz of [24, 130]) {
+                const sPt = profile.getPoint(sz);
+                for (const side of [-1, 1]) {
+                    const sYaw = (side === -1) ? (sPt.heading + Math.PI / 2) : (sPt.heading - Math.PI / 2);
+                    this.benchTransforms.push({
+                        x: sPt.x + side * 87.5 * sPt.right.x,
+                        y: 7.22,
+                        z: sPt.z + side * 87.5 * sPt.right.z,
+                        yaw: sYaw,
+                        scale: 5.0
+                    });
+                }
+            }
+            const rearTrackIdx = Math.max(0, RIVER_TRACKS.indexOf(track));
+            const outerRearSide = (rearTrackIdx % 2 === 0) ? -1 : 1;
+            for (const hz of [-620, -900]) {
+                const rHp = profile.getPoint(hz);
+                const rHx = rHp.x + outerRearSide * 740 * rHp.right.x;
+                const rHz = rHp.z + outerRearSide * 740 * rHp.right.z;
+                addInst('foliage', 'crown', rHx, 142 + 210 * 0.28, rHz, 285, 210, 285, 0x4ca23f, 0, 0, 0, false);
+            }
+            for (let rz = -560; rz >= -1120; rz -= 72) {
+                const rPt = profile.getPoint(rz);
+                for (let k = 0; k < 2; k++) {
+                    const tOff = 185 + rng() * 140;
+                    spawnLowPolyTree(
+                        rPt.x + outerRearSide * tOff * rPt.right.x,
+                        tier1Y(tOff) - 0.15,
+                        rPt.z + outerRearSide * tOff * rPt.right.z,
+                        48.0 + rng() * 26.0,
+                        Math.floor(rng() * 4)
+                    );
+                }
+            }
+
             // 6. Red & White Racing Barriers near Start, Bridges & Finish (clear of bridge ramps)
             const barrierZones = [[-60, 160], [1040, 1260], [2440, 2660], [4040, 4280]];
             for (const [z0, z1] of barrierZones) {
@@ -2949,15 +3163,15 @@
                 const cPt = profile.getPoint(cz);
                 const kerbSideRot = (side === -1) ? cPt.heading : (cPt.heading + Math.PI);
 
-                // Painted white zebra crossing bars across 108..140m
+                // Painted white zebra crossing bars across 107..149m
                 for (let s = -3; s <= 3; s++) {
-                    const sx = cPt.x + side * 124.0 * cPt.right.x + s * 4.2 * cPt.tangent.x;
-                    const sz = cPt.z + side * 124.0 * cPt.right.z + s * 4.2 * cPt.tangent.z;
-                    addInst('woodTrim', 'box', sx, 7.31, sz, 30.0, 0.12, 2.0, 0xf6f8fa, 0, cPt.heading, 0, false);
+                    const sx = cPt.x + side * 128.0 * cPt.right.x + s * 4.2 * cPt.tangent.x;
+                    const sz = cPt.z + side * 128.0 * cPt.right.z + s * 4.2 * cPt.tangent.z;
+                    addInst('woodTrim', 'box', sx, 7.31, sz, 42.0, 0.12, 2.0, 0xf6f8fa, 0, cPt.heading, 0, false);
                 }
 
                 // Pair of striped Belisha Beacons + Cantilever Traffic Light Signal
-                for (const bOff of [104.2, 143.8]) {
+                for (const bOff of [102.2, 153.8]) {
                     addInst(
                         'vertexColorPbr', 'belishaBeacon',
                         cPt.x + side * bOff * cPt.right.x + 12 * cPt.tangent.x,
@@ -2966,14 +3180,14 @@
                         1.0, 1.0, 1.0, 0xffffff, 0, 0, 0, false
                     );
                 }
-                const tlOff = 144.4;
+                const tlOff = 154.6;
                 const tlZ = cz - 14.0;
                 const tlPt = profile.getPoint(tlZ);
                 const tlX = tlPt.x + side * tlOff * tlPt.right.x;
                 const tlW = tlPt.z + side * tlOff * tlPt.right.z;
                 addInst('vertexColorPbr', 'trafficLight', tlX, 7.25, tlW, 1.0, 1.0, 1.0, 0xffffff, 0, kerbSideRot, 0, false);
                 // Signal arm extends 6.4m into road toward center
-                const headOff = 144.4 - 6.4;
+                const headOff = 154.6 - 6.4;
                 this.trafficLights.push({
                     z: cz,
                     side,
@@ -3019,29 +3233,29 @@
             for (const [cz, side] of [[820, 1], [1410, -1], [2240, -1], [2760, 1], [3380, -1]]) {
                 const pt = profile.getPoint(cz);
                 for (let k = 0; k < 5; k++) {
-                    const cxC = pt.x + side * 108.5 * pt.right.x + (k * 6.5 - 12) * pt.tangent.x;
-                    const czC = pt.z + side * 108.5 * pt.right.z + (k * 6.5 - 12) * pt.tangent.z;
+                    const cxC = pt.x + side * 106.2 * pt.right.x + (k * 6.5 - 12) * pt.tangent.x;
+                    const czC = pt.z + side * 106.2 * pt.right.z + (k * 6.5 - 12) * pt.tangent.z;
                     addInst('vertexColorPbr', 'trafficCone', cxC, 7.26, czC, 1.1, 1.1, 1.1, 0xffffff, 0, 0, 0, false);
                 }
                 const boxPt = profile.getPoint(cz + 26);
-                const kbX = boxPt.x + side * 149.0 * boxPt.right.x;
-                const kbZ = boxPt.z + side * 149.0 * boxPt.right.z;
+                const kbX = boxPt.x + side * 159.0 * boxPt.right.x;
+                const kbZ = boxPt.z + side * 159.0 * boxPt.right.z;
                 addInst('vertexColorPbr', 'phoneBox', kbX, 7.25, kbZ, 1.0, 1.0, 1.0, 0xffffff, 0, boxPt.heading, 0, true);
                 addInst('vertexColorPbr', 'postBox', kbX + boxPt.tangent.x * 11, 7.25, kbZ + boxPt.tangent.z * 11, 1.0, 1.0, 1.0, 0xffffff, 0, boxPt.heading, 0, false);
             }
 
-            // Moving British Cars & Delivery Vans (44 vehicles obeying UK keep-left lanes & traffic signals!)
+            // Moving British Cars & Delivery Vans (36 rounded metallic 200%-scale vehicles obeying UK keep-left lanes & traffic signals!)
             const vTypes = ['miniCooper', 'bubbleCar', 'estateCar', 'deliveryVan'];
             const carBuckets = [[], [], [], []];
             for (const side of [-1, 1]) {
                 for (const dir of [-1, 1]) {
                     // UK left-hand lane assignment:
-                    // Side -1 (-right): +dir travels outer (133m), -dir travels inner (115m)
-                    // Side +1 (+right): +dir travels inner (115m), -dir travels outer (133m)
-                    const laneOff = ((side === -1 && dir > 0) || (side === 1 && dir < 0)) ? 133.0 : 115.0;
-                    for (let k = 0; k < 11; k++) {
+                    // Side -1 (-right): +dir travels outer (140m), -dir travels inner (116m)
+                    // Side +1 (+right): +dir travels inner (116m), -dir travels outer (140m)
+                    const laneOff = ((side === -1 && dir > 0) || (side === 1 && dir < 0)) ? 140.0 : 116.0;
+                    for (let k = 0; k < 9; k++) {
                         const typeIdx = (k + (side > 0 ? 1 : 0) + (dir > 0 ? 2 : 0)) % 4;
-                        const zPos = -480 + k * 465 + (dir > 0 ? 0 : 210) + (side > 0 ? 95 : 0);
+                        const zPos = -820 + k * 595 + (dir > 0 ? 0 : 250) + (side > 0 ? 110 : 0);
                         carBuckets[typeIdx].push({
                             typeIdx,
                             side,
@@ -3057,7 +3271,7 @@
             }
             this.vehicleInstMeshes = vTypes.map((key, tIdx) => {
                 const list = carBuckets[tIdx];
-                const im = new THREE.InstancedMesh(this.vehicleAssets[key], this.materials.vertexColorPbr, list.length);
+                const im = new THREE.InstancedMesh(this.vehicleAssets[key], this.materials.vehicleMulti, list.length);
                 im.castShadow = true;
                 im.receiveShadow = true;
                 im.frustumCulled = false;
@@ -3080,8 +3294,8 @@
                 const cZ = dPt.z - 228.0 * dPt.right.z;
                 const pY = tier1Y(228.0);
 
-                // Stepped Cotswold stone plaza floor & connector path from front sidewalk (152m -> 228m)
-                addInst('stone', 'lowWallBox', dPt.x - 190 * dPt.right.x, tier1Y(190), dPt.z - 190 * dPt.right.z, 34, 0.7, 78, 0xd8ceb6, 0, pYaw, 0, false);
+                // Stepped Cotswold stone plaza floor & connector path from front sidewalk (164m -> 228m)
+                addInst('stone', 'lowWallBox', dPt.x - 194 * dPt.right.x, tier1Y(194), dPt.z - 194 * dPt.right.z, 34, 0.7, 70, 0xd8ceb6, 0, pYaw, 0, false);
                 addInst('stone', 'lowWallBox', cX, pY + 0.5, cZ, 118, 1.4, 136, 0xdcd2bc, 0, pYaw, 0, false);
 
                 // Stepped monumental pedestal + gleaming Silver Metallic Low-Poly Dormouse Sculpture!
@@ -3096,9 +3310,9 @@
                     addInst('foliageLush', 'bushCluster', bx + 28 * dPt.right.x, pY + 0.5, bz + 28 * dPt.right.z, 9.0, 7.5, 9.0, 0x4ca23c, 0, 0, 0, false);
                     addInst('vertexColorPbr', 'picnicTable', bx - 26 * dPt.right.x, pY + 1.0, bz - 26 * dPt.right.z, 1.4, 1.4, 1.4, 0xffffff, 0, pYaw, 0, true);
                 }
-                addInst('vertexColorPbr', 'noticeBoard', dPt.x - 166 * dPt.right.x + 28 * dPt.tangent.x, tier1Y(166), dPt.z - 166 * dPt.right.z + 28 * dPt.tangent.z, 1.4, 1.4, 1.4, 0xffffff, 0, pYaw, 0, true);
-                addInst('vertexColorPbr', 'phoneBox', dPt.x - 164 * dPt.right.x - 32 * dPt.tangent.x, tier1Y(164), dPt.z - 164 * dPt.right.z - 32 * dPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, pYaw, 0, true);
-                addInst('vertexColorPbr', 'postBox', dPt.x - 164 * dPt.right.x - 18 * dPt.tangent.x, tier1Y(164), dPt.z - 164 * dPt.right.z - 18 * dPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, pYaw, 0, false);
+                addInst('vertexColorPbr', 'noticeBoard', dPt.x - 170 * dPt.right.x + 28 * dPt.tangent.x, tier1Y(170), dPt.z - 170 * dPt.right.z + 28 * dPt.tangent.z, 1.4, 1.4, 1.4, 0xffffff, 0, pYaw, 0, true);
+                addInst('vertexColorPbr', 'phoneBox', dPt.x - 168 * dPt.right.x - 32 * dPt.tangent.x, tier1Y(168), dPt.z - 168 * dPt.right.z - 32 * dPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, pYaw, 0, true);
+                addInst('vertexColorPbr', 'postBox', dPt.x - 168 * dPt.right.x - 18 * dPt.tangent.x, tier1Y(168), dPt.z - 168 * dPt.right.z - 18 * dPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, pYaw, 0, false);
             }
 
             // 10. SPECIAL ZONES 2 & 5: British Village Playgrounds ([1580, +1] and [3650, -1])
@@ -3111,7 +3325,7 @@
                 const py = tier1Y(offC);
 
                 // Warm sunlit safety-bark / woodchip play court + footpath to road
-                addInst('woodTrim', 'lowWallBox', pgPt.x + pSide * 168 * pgPt.right.x, tier1Y(168), pgPt.z + pSide * 168 * pgPt.right.z, 26, 0.5, 42, 0xd8ceb6, 0, pYaw, 0, false);
+                addInst('woodTrim', 'lowWallBox', pgPt.x + pSide * 174 * pgPt.right.x, tier1Y(174), pgPt.z + pSide * 174 * pgPt.right.z, 26, 0.5, 34, 0xd8ceb6, 0, pYaw, 0, false);
                 addInst('woodTrim', 'lowWallBox', cx, py + 0.35, cz, 128, 0.8, 168, 0xdcb474, 0, pYaw, 0, false);
 
                 // Rainbow Picket Fence perimeter
@@ -3183,25 +3397,25 @@
                 const iPt = profile.getPoint(ipZ);
                 const side = 1;
                 const riverFaceYaw = iPt.heading - Math.PI / 2;
-                const offC = 238.0;
+                const offC = 242.0;
                 const cx = iPt.x + side * offC * iPt.right.x;
                 const cz = iPt.z + side * offC * iPt.right.z;
                 const py = tier1Y(offC) - 0.1;
 
                 // Large concrete/tarmac yard & twin asphalt road entries
-                addInst('plainTarmac', 'lowWallBox', cx, py + 0.1, cz, 165, 0.7, 470, 0xffffff, 0, iPt.heading, 0, false);
+                addInst('plainTarmac', 'lowWallBox', cx, py + 0.1, cz, 156, 0.7, 470, 0xffffff, 0, iPt.heading, 0, false);
                 for (const ezOff of [-160, 160]) {
                     const ePt = profile.getPoint(ipZ + ezOff);
-                    addInst('plainTarmac', 'lowWallBox', ePt.x + 150 * ePt.right.x, 7.30, ePt.z + 150 * ePt.right.z, 28, 0.4, 34, 0xffffff, 0, ePt.heading, 0, false);
-                    addInst('vertexColorPbr', 'trafficCone', ePt.x + 148 * ePt.right.x - 16 * ePt.tangent.x, 7.35, ePt.z + 148 * ePt.right.z - 16 * ePt.tangent.z, 1.2, 1.2, 1.2, 0xffffff, 0, 0, 0, false);
-                    addInst('vertexColorPbr', 'trafficCone', ePt.x + 148 * ePt.right.x + 16 * ePt.tangent.x, 7.35, ePt.z + 148 * ePt.right.z + 16 * ePt.tangent.z, 1.2, 1.2, 1.2, 0xffffff, 0, 0, 0, false);
+                    addInst('plainTarmac', 'lowWallBox', ePt.x + 158 * ePt.right.x, 7.30, ePt.z + 158 * ePt.right.z, 28, 0.4, 34, 0xffffff, 0, ePt.heading, 0, false);
+                    addInst('vertexColorPbr', 'trafficCone', ePt.x + 156 * ePt.right.x - 16 * ePt.tangent.x, 7.35, ePt.z + 156 * ePt.right.z - 16 * ePt.tangent.z, 1.2, 1.2, 1.2, 0xffffff, 0, 0, 0, false);
+                    addInst('vertexColorPbr', 'trafficCone', ePt.x + 156 * ePt.right.x + 16 * ePt.tangent.x, 7.35, ePt.z + 156 * ePt.right.z + 16 * ePt.tangent.z, 1.2, 1.2, 1.2, 0xffffff, 0, 0, 0, false);
                 }
 
                 // Chain-link Perimeter Fence along road edge of Industrial Yard
                 for (let fzOff = -225; fzOff <= 225; fzOff += 22) {
                     if (Math.abs(Math.abs(fzOff) - 160) < 22) continue;
-                    const fx = iPt.x + 158 * iPt.right.x + fzOff * iPt.tangent.x;
-                    const fz = iPt.z + 158 * iPt.right.z + fzOff * iPt.tangent.z;
+                    const fx = iPt.x + 166 * iPt.right.x + fzOff * iPt.tangent.x;
+                    const fz = iPt.z + 166 * iPt.right.z + fzOff * iPt.tangent.z;
                     addInst('vertexColorPbr', 'chainFence', fx, py + 0.4, fz, 1.0, 1.0, 1.0, 0xffffff, 0, riverFaceYaw, 0, false);
                 }
 
@@ -3255,19 +3469,18 @@
                 const contCols = [0xd6343c, 0x2478b8, 0x3b9a4c, 0xe87c24];
                 for (let c = 0; c < 4; c++) {
                     const isTop = c === 3;
-                    const czC = cz + (c < 2 ? -108 : 112) * iPt.tangent.z + (isTop ? -108 * 0 + 0 : 0);
                     const cBase = (c < 2) ? -108 : 114;
                     const cxS = iPt.x + (192 + (c % 2) * 18) * iPt.right.x + cBase * iPt.tangent.x;
                     const czS = iPt.z + (192 + (c % 2) * 18) * iPt.right.z + cBase * iPt.tangent.z;
                     addInst('corrugatedMetal', 'containerBox', cxS, py + (isTop ? 21.0 : 7.0), czS, 34, 14, 14, contCols[c], 0, iPt.heading, 0, true);
                 }
 
-                // Parked Delivery Lorries & Yellow Industrial Forklifts in Yard
-                for (const [vzOff, vOff, vYaw] of [[-128, 198, 0.25], [14, 194, -0.35], [136, 196, 0.15]]) {
-                    addInst('vertexColorPbr', 'vanStatic', iPt.x + vOff * iPt.right.x + vzOff * iPt.tangent.x, py + 0.4, iPt.z + vOff * iPt.right.z + vzOff * iPt.tangent.z, 1.15, 1.15, 1.15, 0xffffff, 0, iPt.heading + vYaw, 0, true);
+                // Parked Delivery Lorries & Yellow Industrial Forklifts in Yard (clear of containers at 200% size with metallic paint)
+                for (const [vzOff, vOff, vYaw] of [[-56, 198, 0.25], [48, 196, -0.35], [178, 198, 0.15]]) {
+                    addInst('vehicleMulti', 'vanStatic', iPt.x + vOff * iPt.right.x + vzOff * iPt.tangent.x, py + 0.4, iPt.z + vOff * iPt.right.z + vzOff * iPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, iPt.heading + vYaw, 0, true);
                 }
-                for (const [fzOff, fOff] of [[-155, 206], [-38, 204], [76, 205]]) {
-                    addInst('vertexColorPbr', 'forklift', iPt.x + fOff * iPt.right.x + fzOff * iPt.tangent.x, py + 0.4, iPt.z + fOff * iPt.right.z + fzOff * iPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, riverFaceYaw + 0.4, 0, true);
+                for (const [fzOff, fOff] of [[-166, 214], [-4, 212], [78, 214]]) {
+                    addInst('vehicleMulti', 'forklift', iPt.x + fOff * iPt.right.x + fzOff * iPt.tangent.x, py + 0.4, iPt.z + fOff * iPt.right.z + fzOff * iPt.tangent.z, 0.85, 0.85, 0.85, 0xffffff, 0, riverFaceYaw + 0.4, 0, true);
                 }
             }
 
@@ -3278,38 +3491,38 @@
                 bridge.position.set(bPt.x, 0, bPt.z);
                 bridge.rotation.y = bPt.heading;
 
-                const archMesh = new THREE.Mesh(this.bridgeGeos.bodyGeo, this.materials.stone);
+                const archMesh = new THREE.Mesh(this.bridgeGeos.bodyGeo, this.materials.bridgeStone);
                 archMesh.castShadow = true;
                 archMesh.receiveShadow = true;
                 bridge.add(archMesh);
 
-                const pFront = new THREE.Mesh(this.bridgeGeos.parapetGeo, this.materials.stone);
+                const pFront = new THREE.Mesh(this.bridgeGeos.parapetGeo, this.materials.bridgeStone);
                 pFront.position.z = 10.0;
                 pFront.castShadow = true;
-                const pBack = new THREE.Mesh(this.bridgeGeos.parapetGeo, this.materials.stone);
+                const pBack = new THREE.Mesh(this.bridgeGeos.parapetGeo, this.materials.bridgeStone);
                 pBack.position.z = -10.0;
                 pBack.castShadow = true;
                 bridge.add(pFront, pBack);
 
                 this.bridgesGroup.add(bridge);
 
-                // T-junction tarmac pads cleanly joining bridge ramps (104m) to the 2-lane river road (106..142m)
+                // T-junction tarmac pads cleanly joining bridge ramps (104m) to the 2-lane river road (104..152m)
                 for (const side of [-1, 1]) {
                     addInst(
                         'plainTarmac', 'box',
-                        bPt.x + side * 112.0 * bPt.right.x, 7.28, bPt.z + side * 112.0 * bPt.right.z,
-                        24.0, 0.32, 34.0, 0xffffff, 0, bPt.heading, 0, false
+                        bPt.x + side * 116.0 * bPt.right.x, 7.28, bPt.z + side * 116.0 * bPt.right.z,
+                        28.0, 0.32, 34.0, 0xffffff, 0, bPt.heading, 0, false
                     );
                     addInst(
                         'vertexColorPbr', 'trafficCone',
-                        bPt.x + side * 104.5 * bPt.right.x - 14.5 * bPt.tangent.x, 7.30,
-                        bPt.z + side * 104.5 * bPt.right.z - 14.5 * bPt.tangent.z,
+                        bPt.x + side * 103.5 * bPt.right.x - 14.5 * bPt.tangent.x, 7.30,
+                        bPt.z + side * 103.5 * bPt.right.z - 14.5 * bPt.tangent.z,
                         1.1, 1.1, 1.1, 0xffffff, 0, 0, 0, false
                     );
                     addInst(
                         'vertexColorPbr', 'trafficCone',
-                        bPt.x + side * 104.5 * bPt.right.x + 14.5 * bPt.tangent.x, 7.30,
-                        bPt.z + side * 104.5 * bPt.right.z + 14.5 * bPt.tangent.z,
+                        bPt.x + side * 103.5 * bPt.right.x + 14.5 * bPt.tangent.x, 7.30,
+                        bPt.z + side * 103.5 * bPt.right.z + 14.5 * bPt.tangent.z,
                         1.1, 1.1, 1.1, 0xffffff, 0, 0, 0, false
                     );
                 }
@@ -3335,13 +3548,20 @@
                 const rearBridge = new THREE.Group();
                 rearBridge.position.set(rPt.x, 0, rPt.z);
                 rearBridge.rotation.y = rPt.heading;
-                const rArch = new THREE.Mesh(this.bridgeGeos.bodyGeo, this.materials.stone);
-                const rFront = new THREE.Mesh(this.bridgeGeos.parapetGeo, this.materials.stone);
+                const rArch = new THREE.Mesh(this.bridgeGeos.bodyGeo, this.materials.bridgeStone);
+                const rFront = new THREE.Mesh(this.bridgeGeos.parapetGeo, this.materials.bridgeStone);
                 rFront.position.z = 10.0;
-                const rBack = new THREE.Mesh(this.bridgeGeos.parapetGeo, this.materials.stone);
+                const rBack = new THREE.Mesh(this.bridgeGeos.parapetGeo, this.materials.bridgeStone);
                 rBack.position.z = -10.0;
                 rearBridge.add(rArch, rFront, rBack);
                 this.sidingsGroup.add(rearBridge);
+                for (const side of [-1, 1]) {
+                    addInst(
+                        'plainTarmac', 'box',
+                        rPt.x + side * 116.0 * rPt.right.x, 7.28, rPt.z + side * 116.0 * rPt.right.z,
+                        28.0, 0.32, 34.0, 0xffffff, 0, rPt.heading, 0, false
+                    );
+                }
             }
 
             // 14. Grand Horizon Landmark: British Village Church Spire beyond Finish Bridge (scaled up ~165m tall!)
@@ -3373,6 +3593,9 @@
 
             // 16. Start & Finish Regatta Gates
             this.buildRegattaGates(profile, raceDistance);
+
+            // Materialize instanced wooden benches if models/bench.glb has finished loading
+            this.rebuildBenchInstances();
 
             // 13. Materialize Chunked InstancedMeshes (reuse shared geometries + per-chunk instMesh.boundingSphere for r180)
             for (const bucket of buckets.values()) {
@@ -3793,6 +4016,11 @@
                 return Promise.resolve();
             }
             const gltfLoader = new THREE.GLTFLoader();
+            if (THREE.DRACOLoader) {
+                const dracoLoader = new THREE.DRACOLoader();
+                dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/libs/draco/gltf/');
+                gltfLoader.setDRACOLoader(dracoLoader);
+            }
 
             const rocksPromise = new Promise((resolve) => {
                 gltfLoader.load(
@@ -3840,23 +4068,28 @@
 
             const troutPromise = new Promise((resolve) => {
                 gltfLoader.load(
-                    'models/rainbow-trout.glb',
+                    'models/fish.glb',
                     (gltf) => {
                         const root = gltf.scene;
                         root.updateMatrixWorld(true);
+                        this.troutAnimations = Array.isArray(gltf.animations) ? gltf.animations : [];
                         const box = new THREE.Box3().setFromObject(root);
                         const size = new THREE.Vector3();
                         const center = new THREE.Vector3();
                         box.getSize(size);
                         box.getCenter(center);
-                        const ns = 1.0 / (size.z || 1.0);
+                        const lenZ = size.z > 0.5 ? size.z : 5.0;
+                        const ns = 1.0 / lenZ;
                         root.scale.setScalar(ns);
                         root.position.set(-center.x * ns, -center.y * ns, -center.z * ns);
                         root.traverse((child) => {
-                            if (child.isMesh && child.material) {
-                                child.material.roughness = 0.22;
-                                child.material.metalness = 0.15;
-                                child.material.envMapIntensity = 0.95;
+                            if (child.isMesh) {
+                                child.frustumCulled = false;
+                                if (child.material) {
+                                    child.material.roughness = 0.24;
+                                    child.material.metalness = 0.12;
+                                    child.material.envMapIntensity = 0.95;
+                                }
                             }
                         });
                         const grp = new THREE.Group();
@@ -3866,15 +4099,86 @@
                     },
                     undefined,
                     (err) => {
-                        console.warn('[RiverWorld] Failed to load models/rainbow-trout.glb, using procedural trout:', err);
+                        console.warn('[RiverWorld] Failed to load models/fish.glb, using procedural fish:', err);
                         resolve();
                     }
                 );
             });
 
-            return Promise.all([rocksPromise, troutPromise]).then(() => {
-                this.initTroutPool();
+            const benchPromise = new Promise((resolve) => {
+                gltfLoader.load(
+                    'models/bench.glb',
+                    (gltf) => {
+                        gltf.scene.updateMatrixWorld(true);
+                        const box = new THREE.Box3().setFromObject(gltf.scene);
+                        const center = new THREE.Vector3();
+                        box.getCenter(center);
+                        const parts = [];
+                        gltf.scene.traverse((child) => {
+                            if (child.isMesh && child.geometry) {
+                                const g = child.geometry.clone();
+                                g.applyMatrix4(child.matrixWorld);
+                                g.translate(-center.x, -box.min.y, -center.z);
+                                g.computeBoundingSphere();
+                                const mat = child.material
+                                    ? child.material.clone()
+                                    : new THREE.MeshStandardMaterial({ color: 0x6b472b, roughness: 0.72 });
+                                mat.roughness = Math.min(0.82, mat.roughness !== undefined ? mat.roughness : 0.72);
+                                mat.envMapIntensity = 0.55;
+                                parts.push({ geo: g, mat });
+                            }
+                        });
+                        if (parts.length > 0) this.benchParts = parts;
+                        resolve();
+                    },
+                    undefined,
+                    (err) => {
+                        console.warn('[RiverWorld] Failed to load models/bench.glb:', err);
+                        resolve();
+                    }
+                );
             });
+
+            return Promise.all([rocksPromise, troutPromise, benchPromise]).then(() => {
+                this.initTroutPool();
+                this.rebuildBenchInstances();
+            });
+        }
+
+        rebuildBenchInstances() {
+            this.benchGroup.children.forEach(m => { if (typeof m.dispose === 'function') m.dispose(); });
+            this.benchGroup.clear();
+            if (!this.benchParts || this.benchParts.length === 0 || !this.benchTransforms || this.benchTransforms.length === 0) return;
+
+            const bounds = new THREE.Box3();
+            for (let i = 0; i < this.benchTransforms.length; i++) {
+                const b = this.benchTransforms[i];
+                bounds.expandByPoint(new THREE.Vector3(b.x, b.y, b.z));
+            }
+            const center = bounds.getCenter(new THREE.Vector3());
+            const radius = bounds.getSize(new THREE.Vector3()).length() / 2 + 80;
+            const dummy = new THREE.Object3D();
+
+            for (let p = 0; p < this.benchParts.length; p++) {
+                const { geo, mat } = this.benchParts[p];
+                const im = new THREE.InstancedMesh(geo, mat, this.benchTransforms.length);
+                im.position.copy(center);
+                im.castShadow = true;
+                im.receiveShadow = true;
+                im.frustumCulled = true;
+                im.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius);
+
+                for (let i = 0; i < this.benchTransforms.length; i++) {
+                    const b = this.benchTransforms[i];
+                    dummy.position.set(b.x - center.x, b.y - center.y, b.z - center.z);
+                    dummy.rotation.set(0, b.yaw, 0);
+                    dummy.scale.setScalar(b.scale);
+                    dummy.updateMatrix();
+                    im.setMatrixAt(i, dummy.matrix);
+                }
+                im.instanceMatrix.needsUpdate = true;
+                this.benchGroup.add(im);
+            }
         }
 
         cloneRockHazard(variantIdx = 0) {
@@ -3908,56 +4212,59 @@
             const src = this.troutTemplate || this.fallbackTroutTemplate;
             if (!src) return;
 
-            const TROUT_COUNT = 18;
+            const TROUT_COUNT = 14;
             const rng = createSeededRandom(9042);
 
             for (let i = 0; i < TROUT_COUNT; i++) {
                 const wrapper = new THREE.Group();
                 wrapper.rotation.order = 'YXZ';
-                const clone = src.clone(true);
-                const s = 2.7 + rng() * 0.95;
+                const clone = (THREE.SkeletonUtils && typeof THREE.SkeletonUtils.clone === 'function')
+                    ? THREE.SkeletonUtils.clone(src)
+                    : src.clone(true);
+                // 600% larger stylized fish (~15.0..18.5m long) visible under deeper translucent channel & jumping cleanly above water
+                const s = 15.0 + rng() * 3.5;
                 clone.scale.setScalar(s);
 
-                const phaseUniform = { value: i * 1.15 };
                 clone.traverse((child) => {
-                    if (child.isMesh && child.material) {
-                        const mat = child.material.clone();
-                        mat.userData.uSwimPhase = phaseUniform;
-                        mat.customProgramCacheKey = () => 'trout-swim-v1';
-                        mat.onBeforeCompile = (shader) => {
-                            shader.uniforms.uSwimPhase = mat.userData.uSwimPhase;
-                            shader.vertexShader = 'uniform float uSwimPhase;\n' + shader.vertexShader.replace(
-                                '#include <begin_vertex>',
-                                `#include <begin_vertex>
-                                float tailMask = smoothstep(0.35, -0.55, transformed.z);
-                                transformed.x += sin(transformed.z * 5.2 - uSwimPhase) * tailMask * 0.13;`
-                            );
-                        };
-                        child.material = mat;
+                    if (child.isMesh) {
+                        child.frustumCulled = false;
                         child.castShadow = false;
                         child.receiveShadow = true;
                     }
                 });
 
+                let mixer = null;
+                let swimAction = null;
+                if (this.troutTemplate && this.troutAnimations && this.troutAnimations.length > 0) {
+                    mixer = new THREE.AnimationMixer(clone);
+                    const clip = this.troutAnimations[0];
+                    swimAction = mixer.clipAction(clip);
+                    swimAction.play();
+                    swimAction.time = (i * 0.41) % (clip.duration || 1.0);
+                    swimAction.timeScale = 1.15 + rng() * 0.35;
+                }
+
                 wrapper.add(clone);
                 this.troutGroup.add(wrapper);
 
+                const initLat = (rng() - 0.5) * 48;
                 this.troutItems.push({
                     group: wrapper,
-                    phaseUniform,
-                    s: -140 + i * 24,
-                    lat: (rng() - 0.5) * 80,
-                    baseLat: (rng() - 0.5) * 76,
-                    depthY: -0.85 - rng() * 0.85,
+                    mixer,
+                    swimAction,
+                    s: -140 + i * 28,
+                    lat: initLat,
+                    baseLat: initLat,
+                    depthY: -6.3 - rng() * 0.7,
                     speed: 7.5 + rng() * 5.5,
                     dir: (i % 3 === 0) ? -1 : 1,
                     swimPhase: i * 1.15,
                     weaveFreq: 0.65 + rng() * 0.55,
-                    weaveAmp: 3.5 + rng() * 4.5,
+                    weaveAmp: 2.5 + rng() * 3.5,
                     state: 'swim',
                     jumpElapsed: 0,
-                    jumpDuration: 1.0,
-                    peakHeight: 5.0,
+                    jumpDuration: 1.2,
+                    peakHeight: 14.5,
                     jumpStartS: 0,
                     jumpEndS: 0,
                     jumpStartLat: 0,
@@ -3973,7 +4280,7 @@
             for (let i = 0; i < this.troutItems.length; i++) {
                 const t = this.troutItems[i];
                 t.state = 'swim';
-                t.s = -160 + i * 26;
+                t.s = -160 + i * 28;
                 t.lat = t.baseLat;
                 if (prof) {
                     const pt = prof.getPoint(t.s);
@@ -3999,7 +4306,7 @@
             const maxWin = anchorZ + 170;
             const span = maxWin - minWin;
 
-            // Trigger occasional trout breach inside camera view window
+            // Trigger occasional fish breach inside camera view window
             if (time >= this.nextTroutJumpTime) {
                 this.nextTroutJumpTime = time + 2.0 + Math.random() * 1.4;
                 const candidates = [];
@@ -4013,20 +4320,20 @@
                     const pick = candidates[Math.floor(Math.random() * candidates.length)];
                     pick.state = 'jump';
                     pick.jumpElapsed = 0;
-                    pick.jumpDuration = 0.92 + Math.random() * 0.24;
-                    pick.peakHeight = 4.4 + Math.random() * 2.1;
+                    pick.jumpDuration = 1.15 + Math.random() * 0.25;
+                    pick.peakHeight = 14.5 + Math.random() * 4.0;
                     pick.jumpStartS = pick.s;
-                    pick.jumpEndS = pick.s + pick.dir * (14.0 + Math.random() * 6.0);
+                    pick.jumpEndS = pick.s + pick.dir * (24.0 + Math.random() * 10.0);
                     pick.jumpStartLat = pick.lat;
-                    pick.jumpEndLat = THREE.MathUtils.clamp(pick.lat + (Math.random() - 0.5) * 14.0, -42, 42);
+                    pick.jumpEndLat = THREE.MathUtils.clamp(pick.lat + (Math.random() - 0.5) * 12.0, -28, 28);
                     const p0 = prof.getPoint(pick.s);
                     const wx = p0.x + pick.lat * p0.right.x;
                     const wz = p0.z + pick.lat * p0.right.z;
                     if (this.waterFX) {
-                        this.waterFX.spawnSplashBurst(wx, wz, 8, 0.78);
-                        this.waterFX.spawnRipple(wx, wz, 2.0);
+                        this.waterFX.spawnSplashBurst(wx, wz, 14, 1.25);
+                        this.waterFX.spawnRipple(wx, wz, 3.4);
                     }
-                    if (typeof global.onTroutSplash === 'function') global.onTroutSplash(wx, wz, 0.55);
+                    if (typeof global.onTroutSplash === 'function') global.onTroutSplash(wx, wz, 0.70);
                 }
             }
 
@@ -4038,7 +4345,7 @@
                     tr.s = THREE.MathUtils.lerp(tr.jumpStartS, tr.jumpEndS, u);
                     tr.lat = THREE.MathUtils.lerp(tr.jumpStartLat, tr.jumpEndLat, u);
 
-                    const y = 4.0 * tr.peakHeight * u * (1.0 - u) - 0.25;
+                    const y = 4.0 * tr.peakHeight * u * (1.0 - u) - 6.0;
                     const vy = (4.0 * tr.peakHeight * (1.0 - 2.0 * u)) / tr.jumpDuration;
                     const horizSpd = Math.hypot(tr.jumpEndS - tr.jumpStartS, tr.jumpEndLat - tr.jumpStartLat) / tr.jumpDuration;
 
@@ -4054,19 +4361,21 @@
                     const wx = pt.x + tr.lat * pt.right.x;
                     const wz = pt.z + tr.lat * pt.right.z;
                     tr.group.position.set(wx, y, wz);
-                    tr.group.rotation.set(-Math.atan2(vy, Math.max(1.0, horizSpd)), yaw, Math.sin(u * Math.PI) * 0.28);
+                    tr.group.rotation.set(-Math.atan2(vy, Math.max(1.0, horizSpd)), yaw, Math.sin(u * Math.PI) * 0.24);
 
-                    tr.swimPhase += (deltaReal || 0.016) * 24.0;
-                    tr.phaseUniform.value = tr.swimPhase;
+                    if (tr.mixer) {
+                        if (tr.swimAction) tr.swimAction.timeScale = 2.4;
+                        tr.mixer.update(deltaReal || 0.016);
+                    }
 
                     if (u >= 1.0) {
                         tr.state = 'swim';
                         tr.group.position.y = tr.depthY;
                         if (this.waterFX) {
-                            this.waterFX.spawnSplashBurst(wx, wz, 10, 0.92);
-                            this.waterFX.spawnRipple(wx, wz, 2.4);
+                            this.waterFX.spawnSplashBurst(wx, wz, 14, 1.25);
+                            this.waterFX.spawnRipple(wx, wz, 3.4);
                         }
-                        if (typeof global.onTroutSplash === 'function') global.onTroutSplash(wx, wz, 0.72);
+                        if (typeof global.onTroutSplash === 'function') global.onTroutSplash(wx, wz, 0.85);
                     }
                 } else {
                     tr.s += tr.dir * tr.speed * dt;
@@ -4074,21 +4383,23 @@
                     else if (tr.s > maxWin) tr.s -= span;
 
                     const weave = Math.sin(time * tr.weaveFreq + i * 1.4) * tr.weaveAmp;
-                    const newLat = THREE.MathUtils.clamp(tr.baseLat + weave, -44, 44);
+                    const newLat = THREE.MathUtils.clamp(tr.baseLat + weave, -28, 28);
                     const dLat = (newLat - tr.lat) / Math.max(0.008, dt);
                     tr.lat = newLat;
 
                     const pt = prof.getPoint(tr.s);
                     const wx = pt.x + tr.lat * pt.right.x;
                     const wz = pt.z + tr.lat * pt.right.z;
-                    tr.group.position.set(wx, tr.depthY + Math.sin(time * 2.2 + i) * 0.14, wz);
+                    tr.group.position.set(wx, tr.depthY + Math.sin(time * 2.2 + i) * 0.16, wz);
 
                     const vx = tr.dir * tr.speed * pt.tangent.x + dLat * pt.right.x;
                     const vz = tr.dir * tr.speed * pt.tangent.z + dLat * pt.right.z;
                     tr.group.rotation.set(0, Math.atan2(vx, vz), 0);
 
-                    tr.swimPhase += (deltaReal || 0.016) * (9.0 + tr.speed * 0.45);
-                    tr.phaseUniform.value = tr.swimPhase;
+                    if (tr.mixer) {
+                        if (tr.swimAction) tr.swimAction.timeScale = 1.1 + tr.speed * 0.04;
+                        tr.mixer.update(deltaReal || 0.016);
+                    }
                 }
             }
         }
@@ -4150,7 +4461,7 @@
                 if (greenMesh.instanceColor) greenMesh.instanceColor.needsUpdate = true;
             }
 
-            const minZ = -580;
+            const minZ = -920;
             const maxZ = (this.activeRaceDistance || 4200) + 420;
             const spanZ = maxZ - minZ;
             const dummy = this._trafficDummy || (this._trafficDummy = new THREE.Object3D());
@@ -4163,22 +4474,22 @@
                 for (let j = 0; j < this.trafficLights.length; j++) {
                     const tl = this.trafficLights[j];
                     if (tl.side !== car.side || tl.isGreen) continue;
-                    const stopZ = tl.z - car.dir * 18.0;
+                    const stopZ = tl.z - car.dir * 32.0;
                     const ahead = (stopZ - car.z) * car.dir;
-                    if (ahead > 2.0 && ahead < 62.0) {
-                        desiredSpeed = Math.min(desiredSpeed, Math.max(0, (ahead - 6.0) * 0.45));
+                    if (ahead > 2.0 && ahead < 96.0) {
+                        desiredSpeed = Math.min(desiredSpeed, Math.max(0, (ahead - 8.0) * 0.35));
                     }
                 }
 
-                // Follow-distance check against nearest vehicle in same lane
+                // Follow-distance check against nearest vehicle in same lane (200% scale clearance)
                 for (let j = 0; j < this.trafficItems.length; j++) {
                     if (i === j) continue;
                     const other = this.trafficItems[j];
                     if (other.side !== car.side || other.dir !== car.dir) continue;
                     let dz = (other.z - car.z) * car.dir;
                     if (dz < 0) dz += spanZ;
-                    if (dz > 0 && dz < 42.0) {
-                        desiredSpeed = Math.min(desiredSpeed, Math.max(0, (dz - 26.0) * 1.4));
+                    if (dz > 0 && dz < 88.0) {
+                        desiredSpeed = Math.min(desiredSpeed, Math.max(0, (dz - 60.0) * 1.15));
                     }
                 }
 
