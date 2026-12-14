@@ -142,6 +142,7 @@ broadcastChannel.onmessage = (event) => {
         case 'SETTINGS_UPDATED':
             if (typeof applyAudioSettings === 'function') applyAudioSettings(msg.settings);
             if (typeof applySimulationSettings === 'function') applySimulationSettings(msg.settings);
+            if (typeof applySceneSettings === 'function') applySceneSettings(msg.settings);
             break;
 
         case 'TOGGLE_FULLSCREEN':
@@ -164,6 +165,7 @@ window.addEventListener('storage', (e) => {
     if (e.key === 'quackySession_v1' || e.key === 'quacky_other_settings' || e.key === 'quacky_audio_settings') {
         if (typeof applyAudioSettings === 'function') applyAudioSettings();
         if (typeof applySimulationSettings === 'function') applySimulationSettings();
+        if (typeof applySceneSettings === 'function') applySceneSettings();
         if (typeof updateRacerPreview === 'function') updateRacerPreview();
     }
 });
@@ -214,6 +216,9 @@ function setRaceState(nextState) {
     isCountingDown = (nextState === RACE_STATE.COUNTDOWN);
     isRacing = (nextState === RACE_STATE.RACING || nextState === RACE_STATE.FINISHED);
     raceEnded = (nextState === RACE_STATE.FINISHED);
+    if (nextState === RACE_STATE.READY && typeof ThemeManager !== 'undefined' && ThemeManager.hasPending()) {
+        ThemeManager.flushPending(); // theme swap queued during the race; onChange rebuilds the course
+    }
 }
 
 // ============================================
@@ -312,6 +317,25 @@ function applySimulationSettings(customSettings) {
     }
     if (isSceneInitialized && raceState === RACE_STATE.READY && typeof generateTrackHazards === 'function') {
         generateTrackHazards(s);
+    }
+}
+
+/**
+ * Scene settings (admin -> OTHER_SETTINGS_UPDATED / quacky_other_settings):
+ *  - weather: AtmosphereEngine blends to the preset live (any time, even mid-race; allocation-free).
+ *  - theme:   swapped only while READY (disposes the old theme, builds the new one); otherwise queued
+ *             and applied when the projector returns to READY, like hazard density.
+ */
+function applySceneSettings(customSettings) {
+    const session = (typeof loadSessionData === 'function') ? loadSessionData() : null;
+    const s = customSettings || session?.settings || (typeof loadPersistentOtherSettings === 'function' ? loadPersistentOtherSettings() : null);
+    if (!s || typeof AtmosphereEngine === 'undefined' || typeof ThemeManager === 'undefined') return;
+    if (typeof isValidWeatherId === 'function' && isValidWeatherId(s.weather)) {
+        AtmosphereEngine.setPreset(s.weather);
+    }
+    if (typeof isValidThemeId === 'function' && isValidThemeId(s.theme)) {
+        const activeId = ThemeManager.active ? ThemeManager.active.id : null;
+        if (s.theme !== activeId) ThemeManager.requestTheme(s.theme);
     }
 }
 
@@ -675,7 +699,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.5, 3600);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -683,30 +707,27 @@ renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 1.02;
 container.appendChild(renderer.domElement);
 
-const SKY_COLOR = 0xaedfff;
-const FOG_COLOR = SKY_COLOR;
-scene.background = new THREE.Color(SKY_COLOR);
-renderer.setClearColor(SKY_COLOR, 1);
-scene.fog = new THREE.Fog(FOG_COLOR, 680, 3100);
-
-// Crisp British Summer Daylight Rig (Three.js r180 physical light scale + AgX grading)
+// Light rig. Colours, intensities, fog (FogExp2), background and exposure are driven by
+// AtmosphereEngine (js/atmosphere-engine.js) from the selected Weather preset; the values below
+// are only the sunny defaults it takes over in RiverWorld.init().
 const ambientLight = new THREE.AmbientLight(0xdff2ff, 0.52);
 scene.add(ambientLight);
 
 const hemiLight = new THREE.HemisphereLight(0x8ad6ff, 0x467f2e, 1.45);
 scene.add(hemiLight);
 
+// One shadow-casting light (sun by day / moon by night): 1024px map, frustum sized around the duck pack
 const sunLight = new THREE.DirectionalLight(0xfff1cc, 2.95);
 sunLight.position.set(135, 210, 115);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.width = 2048;
-sunLight.shadow.mapSize.height = 2048;
+sunLight.shadow.mapSize.width = 1024;
+sunLight.shadow.mapSize.height = 1024;
 sunLight.shadow.camera.near = 20;
 sunLight.shadow.camera.far = 760;
-sunLight.shadow.camera.left = -340;
-sunLight.shadow.camera.right = 340;
-sunLight.shadow.camera.top = 340;
-sunLight.shadow.camera.bottom = -340;
+sunLight.shadow.camera.left = -170;
+sunLight.shadow.camera.right = 170;
+sunLight.shadow.camera.top = 170;
+sunLight.shadow.camera.bottom = -170;
 sunLight.shadow.bias = -0.0004;
 sunLight.shadow.normalBias = 0.08;
 scene.add(sunLight);
@@ -726,6 +747,13 @@ RiverWorld.init(scene, renderer, landscapeGroup, {
     hemiLight,
     sunLight,
     fillLight
+});
+
+// Theme switches are applied only while the projector is idle (READY); mid-race requests are queued.
+ThemeManager.isBusy = () => raceState !== RACE_STATE.READY;
+// After a theme swap (not the first activation) rebuild the course with the new scenery.
+ThemeManager.onChange((active, prev) => {
+    if (prev && isSceneInitialized && typeof rebuildTrackLandscape === 'function') rebuildTrackLandscape();
 });
 
 // Compatibility group references for diagnostic & test tooling
@@ -778,6 +806,7 @@ isSceneInitialized = true;
 
 // Build initial sunlit British river village immediately so the start screen backdrop is alive!
 rebuildTrackLandscape();
+applySceneSettings();
 
 if (typeof broadcastChannel !== 'undefined') {
     broadcastChannel.postMessage({
@@ -801,6 +830,7 @@ function generateTrackHazards(customSettings) {
     hazardsGroup.clear();
     activeHazards = [];
     window.activeHazards = activeHazards;
+    if (RiverWorld && RiverWorld.setWaterObstacles) RiverWorld.setWaterObstacles(activeHazards); // water foam/ripples (same array is filled below)
 
     if (!RiverWorld || (!RiverWorld.lilyPadTemplate && !RiverWorld.reedTemplate)) return;
 
@@ -2702,7 +2732,8 @@ function updateCamera(time, delta, leadRacer) {
     const bounds = getRacerBounds();
 
     // Track sun shadow frustum and fill lights along with the duck pack
-    sunLight.position.set(bounds.centerX + 135, 210, bounds.centerZ + 115);
+    const sunOff = AtmosphereEngine.sunOffset;
+    sunLight.position.set(bounds.centerX + sunOff.x, sunOff.y, bounds.centerZ + sunOff.z);
     sunLight.target.position.set(bounds.centerX, 0, bounds.centerZ);
     sunLight.target.updateMatrixWorld();
 
@@ -3130,6 +3161,7 @@ function animate() {
     }
 
     renderer.render(scene, camera);
+    if (window.PerfStats) window.PerfStats.frame(renderer);
 }
 
 window.addEventListener('resize', () => {

@@ -848,6 +848,8 @@
         const announcerVolumeSel = document.getElementById('setting-announcer-volume');
         const hazardDensitySel = document.getElementById('setting-hazard-density');
         const simulationSpeedSel = document.getElementById('setting-simulation-speed');
+        const themeSel = document.getElementById('setting-theme');
+        const weatherSel = document.getElementById('setting-weather');
         const remoteFullscreenBtn = document.getElementById('btn-remote-fullscreen');
         const otherSaveMsg = document.getElementById('other-settings-save-msg');
 
@@ -884,6 +886,19 @@
         if (simulationSpeedSel) {
             simulationSpeedSel.value = (typeof s.simulationSpeed === 'number') ? String(s.simulationSpeed) : '1.0';
         }
+        // Theme + Weather dropdowns are built from the registries in data.js (one place to add new options)
+        if (themeSel) {
+            if (themeSel.options.length === 0) {
+                THEME_REGISTRY.forEach(t => themeSel.add(new Option(t.label, t.id)));
+            }
+            themeSel.value = isValidThemeId(s.theme) ? s.theme : DEFAULT_THEME_ID;
+        }
+        if (weatherSel) {
+            if (weatherSel.options.length === 0) {
+                WEATHER_PRESETS_META.forEach(w => weatherSel.add(new Option(w.label, w.id)));
+            }
+            weatherSel.value = isValidWeatherId(s.weather) ? s.weather : DEFAULT_WEATHER_ID;
+        }
 
         const saveSettingsFromUI = () => {
             session.settings = {
@@ -915,6 +930,8 @@
             const annVol = announcerVolumeSel ? parseInt(announcerVolumeSel.value, 10) : 100;
             const hazDen = hazardDensitySel ? hazardDensitySel.value : 'normal';
             const simSpd = simulationSpeedSel ? parseFloat(simulationSpeedSel.value) : 1.0;
+            const themeId = (themeSel && isValidThemeId(themeSel.value)) ? themeSel.value : (isValidThemeId(session.settings?.theme) ? session.settings.theme : DEFAULT_THEME_ID);
+            const weatherId = (weatherSel && isValidWeatherId(weatherSel.value)) ? weatherSel.value : (isValidWeatherId(session.settings?.weather) ? session.settings.weather : DEFAULT_WEATHER_ID);
 
             if (muteStatusLabel) {
                 muteStatusLabel.textContent = isMuted ? 'Muted (All Projector Sound Silenced)' : 'Unmuted (Normal Sound)';
@@ -928,7 +945,9 @@
                 impactVolume: impVol,
                 announcerVolume: annVol,
                 hazardDensity: hazDen,
-                simulationSpeed: simSpd
+                simulationSpeed: simSpd,
+                theme: themeId,
+                weather: weatherId
             };
 
             saveSessionData(session);
@@ -960,6 +979,8 @@
         if (announcerVolumeSel) announcerVolumeSel.addEventListener('change', saveOtherSettingsFromUI);
         if (hazardDensitySel) hazardDensitySel.addEventListener('change', saveOtherSettingsFromUI);
         if (simulationSpeedSel) simulationSpeedSel.addEventListener('change', saveOtherSettingsFromUI);
+        if (themeSel) themeSel.addEventListener('change', saveOtherSettingsFromUI);
+        if (weatherSel) weatherSel.addEventListener('change', saveOtherSettingsFromUI);
 
         if (remoteFullscreenBtn) {
             remoteFullscreenBtn.addEventListener('click', () => {

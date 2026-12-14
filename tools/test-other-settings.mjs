@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import { installCdnShim, collectConsole } from './weather-probe.mjs';
 
 const CHROME_PATH = '/usr/bin/google-chrome';
 const DEBUG_PORT = 9228;
@@ -149,6 +150,8 @@ async function runOtherSettingsTest() {
         await projectorPage.connect();
         await projectorPage.send('Runtime.enable');
         await projectorPage.send('Page.enable');
+        await installCdnShim(projectorPage);
+        const projectorConsole = collectConsole(projectorPage, 'projector');
         await projectorPage.send('Page.navigate', { url: `http://localhost:${PORT}/index.html` });
 
         // Admin Tab (admin.html)
@@ -158,6 +161,7 @@ async function runOtherSettingsTest() {
         await adminPage.connect();
         await adminPage.send('Runtime.enable');
         await adminPage.send('Page.enable');
+        const adminConsole = collectConsole(adminPage, 'admin');
         await adminPage.send('Page.navigate', { url: `http://localhost:${PORT}/admin.html` });
 
         // Wait for async Three.js r180 ESM bootstrap & BroadcastChannel on projectorPage
@@ -167,6 +171,9 @@ async function runOtherSettingsTest() {
             if (projReady && admReady) break;
             await delay(250);
         }
+        // Keep the projector foregrounded so its rAF loop (which advances the weather blend) is not throttled
+        await projectorPage.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+        await projectorPage.send('Page.bringToFront');
         await delay(400);
 
         // Auto-dismiss dialogs
@@ -410,6 +417,131 @@ async function runOtherSettingsTest() {
         if (resetSessionCheck.engine !== 50 || resetSessionCheck.hazard !== 'disabled' || resetSessionCheck.speed !== 1.25) {
             throw new Error('Settings did not stay fixed across new session reset!');
         }
+
+        console.log('\n--- 8. Testing Scene & Atmosphere (Theme + Weather) ---');
+        const sceneUi = await adminPage.evaluate(`
+            (() => {
+                const t = document.getElementById('setting-theme');
+                const w = document.getElementById('setting-weather');
+                return {
+                    themeOptions: t ? Array.from(t.options).map(o => o.value) : null,
+                    weatherOptions: w ? Array.from(w.options).map(o => o.value) : null,
+                    registryIds: THEME_REGISTRY.map(x => x.id),
+                    themeValue: t && t.value,
+                    weatherValue: w && w.value
+                };
+            })()
+        `);
+        console.log('Scene UI:', sceneUi);
+        if (!sceneUi.themeOptions || JSON.stringify(sceneUi.themeOptions) !== JSON.stringify(sceneUi.registryIds)) {
+            throw new Error('Theme select does not list THEME_REGISTRY');
+        }
+        for (const id of ['sunny', 'sunset', 'stormy', 'midnight']) {
+            if (!sceneUi.weatherOptions || !sceneUi.weatherOptions.includes(id)) throw new Error('Weather select missing ' + id);
+        }
+        if (sceneUi.themeValue !== 'village' || sceneUi.weatherValue !== 'sunny') {
+            throw new Error('Scene defaults should be village / sunny');
+        }
+
+        // Every preset through the real admin control: persisted -> projector live -> blend settles with the preset's
+        // own values. Ends on 'stormy' because the following checks (invalid ids, NEW SESSION) rely on it.
+        const presetTargets = await projectorPage.evaluate(`Object.fromEntries(Object.entries(AtmosphereEngine.presets).map(([k, p]) => [k, { emissive: p.emissiveMultiplier, rain: p.rain, fog: p.fogDensity }]))`);
+        for (const id of ['sunset', 'midnight', 'sunny', 'stormy']) {
+            await adminPage.evaluate(`
+                (() => {
+                    const w = document.getElementById('setting-weather');
+                    w.value = ${JSON.stringify(id)};
+                    w.dispatchEvent(new Event('change', { bubbles: true }));
+                })()
+            `);
+            let blended = false;
+            for (let i = 0; i < 150 && !blended; i++) {
+                blended = await projectorPage.evaluate(`AtmosphereEngine.weatherState.presetId === ${JSON.stringify(id)} && AtmosphereEngine.blend >= 1`);
+                if (!blended) await delay(100);
+            }
+            if (!blended) throw new Error('Projector did not finish blending to ' + id);
+            const [persisted, session, proj] = await Promise.all([
+                adminPage.evaluate(`JSON.parse(localStorage.getItem('quacky_other_settings') || '{}')`),
+                adminPage.evaluate(`JSON.parse(localStorage.getItem('quackySession_v1')).settings`),
+                projectorPage.evaluate(`
+                    (() => ({
+                        presetId: AtmosphereEngine.weatherState.presetId,
+                        themeId: ThemeManager.active && ThemeManager.active.id,
+                        fog: scene.fog && scene.fog.isFogExp2 === true,
+                        fogDensity: scene.fog && scene.fog.density,
+                        emissive: AtmosphereEngine.weatherState.emissiveMultiplier,
+                        rain: AtmosphereEngine.weatherState.rainAmount
+                    }))()
+                `)
+            ]);
+            console.log(`Weather ${id}: persisted=${persisted.weather} session=${session.weather} projector=`, proj);
+            if (persisted.weather !== id || session.weather !== id || persisted.theme !== 'village') {
+                throw new Error(`Weather ${id} not persisted to quacky_other_settings / session settings`);
+            }
+            if (proj.presetId !== id) throw new Error(`Projector did not switch to ${id} weather live`);
+            if (proj.themeId !== 'village') throw new Error('Projector active theme is not village');
+            if (!proj.fog) throw new Error('Projector scene fog is not FogExp2');
+            const want = presetTargets[id];
+            if (Math.abs(proj.emissive - want.emissive) > 0.02 || Math.abs(proj.rain - want.rain) > 0.02 || Math.abs(proj.fogDensity - want.fog) > 1e-5) {
+                throw new Error(`Projector ${id} did not settle to preset values: ${JSON.stringify(proj)} vs ${JSON.stringify(want)}`);
+            }
+        }
+
+        // Invalid ids must be rejected, not stored
+        await adminPage.evaluate(`
+            (() => {
+                const raw = JSON.parse(localStorage.getItem('quacky_other_settings'));
+                raw.weather = 'tornado'; raw.theme = 'atlantis';
+                localStorage.setItem('quacky_other_settings', JSON.stringify(raw));
+                const v = loadPersistentOtherSettings();
+                window.__invalidScene = { weather: v.weather, theme: v.theme };
+                raw.weather = 'stormy'; raw.theme = 'village';
+                localStorage.setItem('quacky_other_settings', JSON.stringify(raw));
+            })()
+        `);
+        const invalidScene = await adminPage.evaluate('window.__invalidScene');
+        if (invalidScene.weather !== 'sunny' || invalidScene.theme !== 'village') {
+            throw new Error('Invalid weather/theme ids were not defaulted: ' + JSON.stringify(invalidScene));
+        }
+
+        // NEW SESSION must keep the scene settings (like the other persisted settings)
+        await adminPage.evaluate(`
+            (() => {
+                resetSessionData();
+                window.location.reload();
+            })()
+        `);
+        await delay(1500);
+        const sceneAfterReset = await adminPage.evaluate(`
+            (() => {
+                const s = JSON.parse(localStorage.getItem('quackySession_v1'));
+                return {
+                    weather: s.settings?.weather,
+                    theme: s.settings?.theme,
+                    uiWeather: document.getElementById('setting-weather').value
+                };
+            })()
+        `);
+        console.log('Scene after NEW SESSION:', sceneAfterReset);
+        if (sceneAfterReset.weather !== 'stormy' || sceneAfterReset.theme !== 'village' || sceneAfterReset.uiWeather !== 'stormy') {
+            throw new Error('Scene settings did not survive new session reset!');
+        }
+
+        // Restore sunny so the persisted state is left tidy
+        await adminPage.evaluate(`
+            (() => {
+                const w = document.getElementById('setting-weather');
+                w.value = 'sunny';
+                w.dispatchEvent(new Event('change', { bubbles: true }));
+            })()
+        `);
+        await delay(800);
+        const backToSunny = await projectorPage.evaluate('AtmosphereEngine.weatherState.presetId');
+        if (backToSunny !== 'sunny') throw new Error('Projector did not return to sunny');
+
+        const consoleProblems = [...projectorConsole.errors, ...adminConsole.errors, ...projectorConsole.warnings, ...adminConsole.warnings];
+        if (consoleProblems.length) throw new Error('Console errors/warnings during settings changes:\n' + consoleProblems.join('\n'));
+        console.log('✓ zero console errors/warnings on projector and admin');
 
         console.log('\n===========================================');
         console.log('ALL OTHER SETTINGS TESTS PASSED 100%!');

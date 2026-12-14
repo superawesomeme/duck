@@ -137,7 +137,16 @@
             document.body.appendChild(s);
         });
 
+        // Order matters: shared helpers -> atmosphere -> theme manager -> river core -> themes -> projector logic.
+        await loadClassicScript('js/themes/theme-utils.js');
+        await loadClassicScript('js/atmosphere-engine.js');
+        await loadClassicScript('js/themes/theme-manager.js');
         await loadClassicScript('river-world.js');
+        // Every theme listed in THEME_REGISTRY (data.js) registers itself with ThemeManager when loaded.
+        for (const theme of THEME_REGISTRY) {
+            await loadClassicScript(theme.script);
+        }
+        await loadClassicScript('js/perf-stats.js');
         await loadClassicScript('script.js');
     </script>
 </body>

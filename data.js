@@ -123,6 +123,33 @@ const DEFAULT_RACES = [
 const SESSION_STORAGE_KEY = 'quackySession_v1';
 const BROADCAST_CHANNEL_NAME = 'quacky_race_channel';
 
+// ============================================
+// SCENE THEMES & WEATHER (plain data: shared by admin + projector, no Three.js)
+// ============================================
+// To add a theme: write js/themes/<name>-theme.js (see js/themes/theme-manager.js for the
+// interface contract), have it call ThemeManager.register(...), then add ONE entry below.
+// `factory` is the global the script defines; `script` is loaded by the projector on demand.
+const THEME_REGISTRY = [
+    { id: 'village', label: 'British Village', script: 'js/themes/village-theme.js', factory: 'VillageTheme' }
+];
+const DEFAULT_THEME_ID = THEME_REGISTRY[0].id;
+
+// Presets themselves live in js/atmosphere-engine.js; admin only needs ids + labels.
+const WEATHER_PRESETS_META = [
+    { id: 'sunny',    label: 'Sunny (Midday)' },
+    { id: 'sunset',   label: 'Sunset (Golden Hour)' },
+    { id: 'stormy',   label: 'Stormy (Rain & Lightning)' },
+    { id: 'midnight', label: 'Midnight (Moonlit)' }
+];
+const DEFAULT_WEATHER_ID = 'sunny';
+
+function isValidThemeId(id) {
+    return typeof id === 'string' && THEME_REGISTRY.some(t => t.id === id);
+}
+function isValidWeatherId(id) {
+    return typeof id === 'string' && WEATHER_PRESETS_META.some(w => w.id === id);
+}
+
 const DEFAULT_TOTE_SETTINGS = {
     ticketPrice: 1.00,
     prizeSplitPct: 50,
@@ -133,7 +160,9 @@ const DEFAULT_TOTE_SETTINGS = {
     announcerVolume: 100,
     masterMute: false,
     hazardDensity: 'normal',
-    simulationSpeed: 1.0
+    simulationSpeed: 1.0,
+    theme: DEFAULT_THEME_ID,
+    weather: DEFAULT_WEATHER_ID
 };
 
 function ensureCustomSceneryMap(race) {
@@ -164,7 +193,9 @@ function loadPersistentOtherSettings() {
                 announcerVolume: typeof parsed.announcerVolume === 'number' ? parsed.announcerVolume : 100,
                 masterMute: Boolean(parsed.masterMute),
                 hazardDensity: ['high', 'normal', 'low', 'disabled'].includes(parsed.hazardDensity) ? parsed.hazardDensity : 'normal',
-                simulationSpeed: typeof parsed.simulationSpeed === 'number' ? parsed.simulationSpeed : 1.0
+                simulationSpeed: typeof parsed.simulationSpeed === 'number' ? parsed.simulationSpeed : 1.0,
+                theme: isValidThemeId(parsed.theme) ? parsed.theme : DEFAULT_THEME_ID,
+                weather: isValidWeatherId(parsed.weather) ? parsed.weather : DEFAULT_WEATHER_ID
             };
         }
     } catch (e) {}
@@ -174,7 +205,9 @@ function loadPersistentOtherSettings() {
         announcerVolume: 100,
         masterMute: false,
         hazardDensity: 'normal',
-        simulationSpeed: 1.0
+        simulationSpeed: 1.0,
+        theme: DEFAULT_THEME_ID,
+        weather: DEFAULT_WEATHER_ID
     };
 }
 
@@ -191,7 +224,9 @@ function savePersistentOtherSettings(settings) {
             announcerVolume: typeof settings?.announcerVolume === 'number' ? settings.announcerVolume : 100,
             masterMute: Boolean(settings?.masterMute),
             hazardDensity: ['high', 'normal', 'low', 'disabled'].includes(settings?.hazardDensity) ? settings.hazardDensity : 'normal',
-            simulationSpeed: typeof settings?.simulationSpeed === 'number' ? settings.simulationSpeed : 1.0
+            simulationSpeed: typeof settings?.simulationSpeed === 'number' ? settings.simulationSpeed : 1.0,
+            theme: isValidThemeId(settings?.theme) ? settings.theme : DEFAULT_THEME_ID,
+            weather: isValidWeatherId(settings?.weather) ? settings.weather : DEFAULT_WEATHER_ID
         };
         localStorage.setItem('quacky_other_settings', JSON.stringify(payload));
         localStorage.setItem('quacky_audio_settings', JSON.stringify({
@@ -310,6 +345,12 @@ function loadSessionData() {
                     if (typeof parsed.settings.simulationSpeed !== 'number') {
                         parsed.settings.simulationSpeed = persistentOther.simulationSpeed;
                     }
+                    if (!isValidThemeId(parsed.settings.theme)) {
+                        parsed.settings.theme = persistentOther.theme;
+                    }
+                    if (!isValidWeatherId(parsed.settings.weather)) {
+                        parsed.settings.weather = persistentOther.weather;
+                    }
                 }
                 return parsed;
             }
@@ -330,7 +371,9 @@ function loadSessionData() {
             announcerVolume: persistentOther.announcerVolume,
             masterMute: persistentOther.masterMute,
             hazardDensity: persistentOther.hazardDensity,
-            simulationSpeed: persistentOther.simulationSpeed
+            simulationSpeed: persistentOther.simulationSpeed,
+            theme: persistentOther.theme,
+            weather: persistentOther.weather
         },
         currentBets: [0, 0, 0, 0, 0, 0, 0, 0],
         currentStartTickets: [1, 1, 1, 1, 1, 1, 1, 1],
@@ -373,6 +416,12 @@ function resetSessionData() {
     }
     if (typeof preservedSettings.simulationSpeed !== 'number') {
         preservedSettings.simulationSpeed = persistentOther.simulationSpeed;
+    }
+    if (!isValidThemeId(preservedSettings.theme)) {
+        preservedSettings.theme = persistentOther.theme;
+    }
+    if (!isValidWeatherId(preservedSettings.weather)) {
+        preservedSettings.weather = persistentOther.weather;
     }
     const freshSession = {
         sessionId: generateSessionId(),
