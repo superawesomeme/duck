@@ -1546,6 +1546,28 @@ const DUCK_MANIFEST = [
     { id: 7, name: 'white',  file: 'models/white-duck.glb',  rotY: 0 }
 ];
 
+// The duck GLB atlases are patchworks of UV islands with no padding between them, so the lower mip levels (used whenever a
+// duck is more than a few metres from the camera) blend neighbouring islands into the body colour and the paint looks cracked
+// and speckled. Sample the colour / normal / ORM maps with a negative LOD bias (sharper mip) and 8x anisotropy instead.
+// Mipmaps stay on, so there is no shimmer; the assets themselves are untouched.
+const DUCK_TEXTURE_LOD_BIAS = -1.6;
+function applyDuckTextureSharpening(mat) {
+    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    for (const slot of ['map', 'normalMap', 'metalnessMap', 'roughnessMap']) {
+        const t = mat[slot];
+        if (t && t.anisotropy !== maxAniso) { t.anisotropy = maxAniso; t.needsUpdate = true; }
+    }
+    mat.customProgramCacheKey = () => 'duckSharpTex';
+    mat.onBeforeCompile = (shader) => {
+        const bias = DUCK_TEXTURE_LOD_BIAS.toFixed(2);
+        shader.fragmentShader = shader.fragmentShader
+            .replace(/texture2D\(\s*map,\s*vMapUv\s*\)/g, `texture2D( map, vMapUv, ${bias} )`)
+            .replace(/texture2D\(\s*normalMap,\s*vNormalMapUv\s*\)/g, `texture2D( normalMap, vNormalMapUv, ${bias} )`)
+            .replace(/texture2D\(\s*metalnessMap,\s*vMetalnessMapUv\s*\)/g, `texture2D( metalnessMap, vMetalnessMapUv, ${bias} )`)
+            .replace(/texture2D\(\s*roughnessMap,\s*vRoughnessMapUv\s*\)/g, `texture2D( roughnessMap, vRoughnessMapUv, ${bias} )`);
+    };
+}
+
 var DuckModelManager = {
     _cache: new Array(8).fill(null),
     _failed: new Array(8).fill(false),
@@ -1596,6 +1618,7 @@ var DuckModelManager = {
                                 if (!child.material.roughnessMap) {
                                     child.material.roughness = 0.28;
                                 }
+                                applyDuckTextureSharpening(child.material);
                                 child.material.needsUpdate = true;
                             }
                         }
