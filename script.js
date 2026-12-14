@@ -1546,26 +1546,69 @@ const DUCK_MANIFEST = [
     { id: 7, name: 'white',  file: 'models/white-duck.glb',  rotY: 0 }
 ];
 
-// The duck GLB atlases are patchworks of UV islands with no padding between them, so the lower mip levels (used whenever a
-// duck is more than a few metres from the camera) blend neighbouring islands into the body colour and the paint looks cracked
-// and speckled. Sample the colour / normal / ORM maps with a negative LOD bias (sharper mip) and 8x anisotropy instead.
-// Mipmaps stay on, so there is no shimmer; the assets themselves are untouched.
-const DUCK_TEXTURE_LOD_BIAS = -1.6;
-function applyDuckTextureSharpening(mat) {
+// Duck GLB atlases are padded: every UV island sits in its own rectangle with an 8 px gutter of its own edge colour (2048x1024),
+// so mip levels 0-3 never blend neighbouring islands. Standard trilinear sampling is used; there is no shader patching.
+// Anisotropy is set before first upload (no needsUpdate: it would re-upload and skew GPU memory counts).
+function applyDuckTextureFiltering(mat) {
     const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     for (const slot of ['map', 'normalMap', 'metalnessMap', 'roughnessMap']) {
         const t = mat[slot];
-        if (t && t.anisotropy !== maxAniso) t.anisotropy = maxAniso;   // set before first upload: no needsUpdate (it re-uploads and skews GPU counts)
+        if (t && t.anisotropy !== maxAniso) t.anisotropy = maxAniso;
     }
-    mat.customProgramCacheKey = () => 'duckSharpTex';
-    mat.onBeforeCompile = (shader) => {
-        const bias = DUCK_TEXTURE_LOD_BIAS.toFixed(2);
-        shader.fragmentShader = shader.fragmentShader
-            .replace(/texture2D\(\s*map,\s*vMapUv\s*\)/g, `texture2D( map, vMapUv, ${bias} )`)
-            .replace(/texture2D\(\s*normalMap,\s*vNormalMapUv\s*\)/g, `texture2D( normalMap, vNormalMapUv, ${bias} )`)
-            .replace(/texture2D\(\s*metalnessMap,\s*vMetalnessMapUv\s*\)/g, `texture2D( metalnessMap, vMetalnessMapUv, ${bias} )`)
-            .replace(/texture2D\(\s*roughnessMap,\s*vRoughnessMapUv\s*\)/g, `texture2D( roughnessMap, vRoughnessMapUv, ${bias} )`);
-    };
+}
+
+// Eye blinking. Each duck GLB carries two skin-coloured eyelid meshes (Eyelid_L / Eyelid_R) with 8 morph targets that sweep the lid
+// down over the painted eye (influence 0 = hidden inside the head). Blinks are scheduled independently per duck.
+const BLINK_CLOSE_S = 0.07, BLINK_HOLD_S = 0.04, BLINK_OPEN_S = 0.12;
+const BLINK_FRONT = 0.25;      // softness of the lid's leading edge (fraction of the sweep)
+class DuckBlinker {
+    constructor(model, seedId) {
+        this.lids = [];
+        model.traverse(c => { if (c.isMesh && /^Eyelid_/.test(c.name) && c.morphTargetInfluences) this.lids.push(c); });
+        this.enabled = this.lids.length > 0;
+        this.speed = 0.85 + Math.random() * 0.3;          // some ducks blink a little quicker
+        this.blinkStart = -1;                               // < 0: not blinking
+        this.doubleBlinkPending = false;
+        this.nextBlink = 0.4 + Math.random() * 4.6 + seedId * 0.23;   // staggered first blink so the field never blinks in unison
+        this.amount = 0;
+        this.lids.forEach(l => { l.visible = false; });
+    }
+    schedule(now) {
+        this.nextBlink = now + 2.2 + Math.random() * 4.3;   // 2.2-6.5 s between blinks
+    }
+    update(now) {
+        if (!this.enabled) return;
+        if (this.blinkStart < 0) {
+            if (now < this.nextBlink) return;
+            this.blinkStart = now;
+            this.doubleBlinkPending = Math.random() < 0.18;
+        }
+        const k = this.speed;
+        const tc = BLINK_CLOSE_S / k, th = BLINK_HOLD_S / k, to = BLINK_OPEN_S / k;
+        const e = now - this.blinkStart;
+        let amount;
+        if (e < tc) { const x = e / tc; amount = x * x; }                              // ease-in: lid accelerates down
+        else if (e < tc + th) amount = 1;
+        else if (e < tc + th + to) { const x = (e - tc - th) / to; amount = 1 - x * (2 - x); }   // ease-out: lid eases back up
+        else {
+            amount = 0;
+            this.blinkStart = -1;
+            if (this.doubleBlinkPending) { this.doubleBlinkPending = false; this.nextBlink = now + 0.12 + Math.random() * 0.1; }
+            else this.schedule(now);
+        }
+        if (amount === this.amount) return;
+        this.amount = amount;
+        const vis = amount > 0.001;
+        for (let li = 0; li < this.lids.length; li++) {
+            const lid = this.lids[li], inf = lid.morphTargetInfluences, n = inf.length;
+            lid.visible = vis;
+            if (!vis) continue;
+            for (let m = 0; m < n; m++) {
+                const v = (amount * (1 + BLINK_FRONT) - m / (n - 1)) / BLINK_FRONT;
+                inf[m] = v < 0 ? 0 : (v > 1 ? 1 : v);
+            }
+        }
+    }
 }
 
 var DuckModelManager = {
@@ -1615,10 +1658,10 @@ var DuckModelManager = {
                             child.receiveShadow = true;
                             if (child.material) {
                                 child.material.envMapIntensity = 0.95;
-                                if (!child.material.roughnessMap) {
+                                if (!child.material.roughnessMap && child.material.name !== 'DuckEyelid') {
                                     child.material.roughness = 0.28;
                                 }
-                                applyDuckTextureSharpening(child.material);
+                                applyDuckTextureFiltering(child.material);
                                 child.material.needsUpdate = true;
                             }
                         }
@@ -1792,7 +1835,9 @@ class Duck {
             this.usingGLB = true;
             this.kartTiltGroup.add(glbResult.group);
             this.characterModel = glbResult.group;
+            this.blinker = new DuckBlinker(glbResult.group, id);
         } else {
+            this.blinker = null;
             this.buildProceduralDuckModel();
         }
 
@@ -2191,6 +2236,7 @@ class Duck {
     }
 
     update(delta, time) {
+        if (this.blinker) this.blinker.update(time);
         if (raceState === RACE_STATE.READY || raceState === RACE_STATE.INTRO || raceState === RACE_STATE.COUNTDOWN) {
             this.updateReadyPose(time);
             return;
