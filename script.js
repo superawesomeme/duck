@@ -1555,7 +1555,7 @@ function applyDuckTextureSharpening(mat) {
     const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     for (const slot of ['map', 'normalMap', 'metalnessMap', 'roughnessMap']) {
         const t = mat[slot];
-        if (t && t.anisotropy !== maxAniso) { t.anisotropy = maxAniso; t.needsUpdate = true; }
+        if (t && t.anisotropy !== maxAniso) t.anisotropy = maxAniso;   // set before first upload: no needsUpdate (it re-uploads and skews GPU counts)
     }
     mat.customProgramCacheKey = () => 'duckSharpTex';
     mat.onBeforeCompile = (shader) => {
