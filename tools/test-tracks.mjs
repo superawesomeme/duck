@@ -167,14 +167,15 @@ try {
             if (RiverWorld.sceneryGroup.children.some(m => !m.frustumCulled || !m.geometry.boundingSphere)) {
                 throw new Error('Missing chunk frustum culling or boundingSphere');
             }
-            const samples = [180, 360, 1000, 2000, 3800, 4080].map(z => {
+            const finishZ = CONFIG.raceDistance;
+            const samples = [180, 360, 700, 1400, finishZ - 300, finishZ - 120].map(z => {
                 const p = profile.getPoint(z), h = 0.01;
                 const derivative = (profile.getPoint(z + h).x - profile.getPoint(z - h).x) / (2 * h);
                 if (Math.abs(derivative - p.dx) > 0.0001) throw new Error('Invalid derivative: ' + profile.id);
                 if (!Number.isFinite(p.x + p.heading + p.curvature)) throw new Error('Invalid profile point');
                 return p.x;
             });
-            if (profile.getPoint(0).x !== 0 || profile.getPoint(4200).x !== 0) throw new Error('Grid/finish shifted off x=0');
+            if (profile.getPoint(0).x !== 0 || profile.getPoint(finishZ).x !== 0) throw new Error('Grid/finish shifted off x=0');
             reports.push({
                 id: profile.id,
                 samples,
@@ -223,6 +224,8 @@ try {
             wakeActive,
             dropActive,
             distance: CONFIG.raceDistance,
+            baseSpeed: CONFIG.raceDistance / CONFIG.targetDuration,
+            finishGateZ: RiverWorld.finishGateGroup ? RiverWorld.finishGateGroup.position.z : null,
             racerCount: racers.length,
             state: raceState,
             bridges: RiverWorld.getBridgePositions()
@@ -265,6 +268,15 @@ try {
         // 3. Weather cycles must create/destroy nothing on the GPU
         const mem = () => renderer.info.memory.geometries + '/' + renderer.info.memory.textures;
         const frames = async (n) => { for (let i = 0; i < n; i++) { AtmosphereEngine.update(0.7, i, camera); renderer.render(scene, camera); } };
+        // Geometry upload is view-dependent (InstancedMesh chunks are frustum-culled), and the projector's own animate() loop keeps
+        // nudging the camera between our awaits. Freeze the camera and rebuild once so that base and final are measured from the same
+        // pose on the same track (the track loop above leaves the last track built while currentRaceIndex was reset to 0).
+        const realUpdateCamera = window.updateCamera;
+        window.updateCamera = () => {};
+        camera.position.set(0, 40, 100); camera.lookAt(0, 4, 500); camera.updateMatrixWorld();
+        await ThemeManager.setTheme(ThemeManager.active.id, { force: true });
+        updateTrackForCurrentRace();
+        await frames(2);
         // Warm-up pass: rain/mote geometry is uploaded lazily the first time it becomes visible
         for (const id of ['sunset', 'stormy', 'midnight', 'sunny']) { AtmosphereEngine.setPreset(id, { immediate: true }); await frames(2); }
         const base = mem();
@@ -285,6 +297,7 @@ try {
             await frames(2);
         }
         out.themeAfter = mem();
+        window.updateCamera = realUpdateCamera;
         out.sceneryAfter = RiverWorld.sceneryGroup.children.length;
         out.chunksCulled = RiverWorld.sceneryGroup.children.every(m => m.frustumCulled && m.geometry.boundingSphere);
         return out;
@@ -298,6 +311,59 @@ try {
     assert(theme.weatherAfter === theme.weatherBase, 'Weather cycling changed GPU memory: ' + theme.weatherBase + ' -> ' + theme.weatherAfter);
     assert(theme.themeAfter === theme.weatherBase, 'Forced theme rebuild leaked GPU memory: ' + theme.weatherBase + ' -> ' + theme.themeAfter);
     assert(theme.sceneryAfter > 0 && theme.chunksCulled, 'Scenery missing or not frustum-culled after theme rebuild');
+
+    // ---- Every registered theme: builds on a frozen camera, renders under every weather, and switching away frees everything ----
+    const allThemes = await page.evaluate(`(async () => {
+        const out = { themes: [], errors: [] };
+        const mem = () => renderer.info.memory.geometries + '/' + renderer.info.memory.textures;
+        const frames = async (n) => { for (let i = 0; i < n; i++) { AtmosphereEngine.update(0.7, i, camera); renderer.render(scene, camera); } };
+        const realUpdateCamera = window.updateCamera;
+        const origId = ThemeManager.active.id;
+        window.updateCamera = () => {};
+        camera.position.set(0, 40, 100); camera.lookAt(0, 4, 500); camera.updateMatrixWorld();
+        const onErr = (e) => out.errors.push(String(e.message || e));
+        window.addEventListener('error', onErr);
+        const measure = async () => {
+            await ThemeManager.setTheme(ThemeManager.active.id, { force: true });
+            updateTrackForCurrentRace();
+            await frames(2);
+            for (const id of ['sunset', 'stormy', 'midnight', 'sunny']) { AtmosphereEngine.setPreset(id, { immediate: true }); await frames(2); }
+            return mem();
+        };
+        await ThemeManager.setTheme(origId, { force: true });
+        out.origBase = await measure();
+        for (const entry of THEME_REGISTRY) {
+            const rec = { id: entry.id };
+            await ThemeManager.setTheme(entry.id);
+            rec.active = ThemeManager.active.id;
+            rec.base = await measure();
+            for (let c = 0; c < 3; c++) { await ThemeManager.setTheme(entry.id, { force: true }); updateTrackForCurrentRace(); await frames(2); }
+            rec.after = mem();
+            rec.scenery = RiverWorld.sceneryGroup.children.length;
+            rec.culled = RiverWorld.sceneryGroup.children.every(m => m.frustumCulled && m.geometry.boundingSphere);
+            rec.bridges = RiverWorld.getBridgePositions().length;
+            let lights = 0; scene.traverse(o => { if (o.isPointLight || o.isSpotLight) lights++; });
+            rec.lights = lights;
+            out.themes.push(rec);
+        }
+        await ThemeManager.setTheme(origId, { force: true });
+        out.origAfter = await measure();
+        out.finalActive = ThemeManager.active.id;
+        window.removeEventListener('error', onErr);
+        window.updateCamera = realUpdateCamera;
+        return out;
+    })()`);
+    console.log(JSON.stringify(allThemes));
+    assert(allThemes.errors.length === 0, 'Theme cycling raised errors: ' + allThemes.errors.join(' | '));
+    assert(allThemes.themes.length >= 3, 'Expected at least village, egypt and tokyo in THEME_REGISTRY');
+    for (const t of allThemes.themes) {
+        assert(t.active === t.id, 'Theme ' + t.id + ' did not activate (got ' + t.active + ')');
+        assert(t.scenery > 0 && t.culled, 'Theme ' + t.id + ' built no frustum-culled scenery');
+        assert(t.bridges === 3, 'Theme ' + t.id + ' should expose 3 bridges, got ' + t.bridges);
+        assert(t.lights === 0, 'Theme ' + t.id + ' added Point/Spot lights');
+        assert(t.after === t.base, 'Theme ' + t.id + ' leaked GPU memory across forced rebuilds: ' + t.base + ' -> ' + t.after);
+    }
+    assert(allThemes.origAfter === allThemes.origBase, 'Cycling every theme and returning to ' + allThemes.finalActive + ' leaked GPU memory: ' + allThemes.origBase + ' -> ' + allThemes.origAfter);
 
     // ---- Live weather switching: every preset, every ordered transition, rebuilds under each weather ----
     const sweep = await page.evaluate(`(async () => {
@@ -395,8 +461,13 @@ try {
 
     assert(new Set(result.reports.map(r => r.id)).size === 8, 'River maps are not unique');
     assert(new Set(result.reports.map(r => JSON.stringify(r.samples))).size === 8, 'River routes are not unique');
-    assert(result.racerCount === 8 && result.distance === 4200, 'Simulation contract changed');
+    assert(result.racerCount === 8 && result.distance === 2100, 'Simulation contract changed');
     assert(result.wakeActive && result.dropActive, 'WaterFX wakes/splashes did not activate');
+    // Halved course: duck speed (length / target time) must stay at the original 4200 / 184 m/s, and every bridge must sit on the course
+    assert(Math.abs(result.baseSpeed - 4200 / 184) < 1e-6, 'Duck base speed changed: ' + result.baseSpeed);
+    assert(result.bridges.length === 3 && result.bridges.every((z, i, a) => z > 0 && z <= result.distance + 250 && (i === 0 || z > a[i - 1])),
+        'Bridge positions do not fit the ' + result.distance + ' m course: ' + JSON.stringify(result.bridges));
+    assert(result.finishGateZ !== null && Math.abs(result.finishGateZ - result.distance) < 1, 'Finish gate not at course end: ' + result.finishGateZ);
     assert(errors.length === 0, errors.join('\n'));
     console.log('✓ All 8 river tracks, C2 derivatives, persistence, GPU disposal, and WaterFX checks passed!');
 } finally {

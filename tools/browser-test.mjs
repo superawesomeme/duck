@@ -251,7 +251,8 @@ async function runBrowserTests() {
         console.log(`✓ READY: scenery=${preRaceAudit.sceneryCount} batches, benches=${preRaceAudit.benchMeshCount} meshes (${preRaceAudit.benchInstances} inst, scale=${preRaceAudit.benchScale}), phoneH=${preRaceAudit.phoneBoxHeight.toFixed(1)}, postH=${preRaceAudit.postBoxHeight.toFixed(1)}, bridges=${preRaceAudit.bridgesCount}, hazards=${preRaceAudit.hazardsCount}, rocks=${preRaceAudit.rockCount} (lanes=${preRaceAudit.uniqueRockLanes}), lilies=${preRaceAudit.lilyCount}, reeds=${preRaceAudit.reedCount}, minRockSep=${preRaceAudit.minRockHazardSep.toFixed(1)}, fish=${preRaceAudit.troutCount} (mixers=${preRaceAudit.troutMixersCount}), rearX(-780)=${preRaceAudit.rearCurveX780.toFixed(1)}, scale=${preRaceAudit.racerScale}`);
         if (preRaceAudit.raceState !== 'READY') throw new Error(`Expected READY, got ${preRaceAudit.raceState}`);
         if (Math.abs(preRaceAudit.racerScale - 7.44) >= 0.01) throw new Error(`Expected racerScale 7.44, got ${preRaceAudit.racerScale}`);
-        if (preRaceAudit.targetDuration !== 184) throw new Error(`Expected targetDuration 184, got ${preRaceAudit.targetDuration}`);
+        // Course halved (4200 m / 184 s -> 2100 m / 92 s): same duck speed, half the race time
+        if (preRaceAudit.targetDuration !== 92) throw new Error(`Expected targetDuration 92, got ${preRaceAudit.targetDuration}`);
         if (!preRaceAudit.hasWaterMesh || preRaceAudit.bridgesCount !== 3) throw new Error('River water or 3 bridges missing');
         if (preRaceAudit.benchMeshCount < 2 || preRaceAudit.benchInstances < 20) {
             throw new Error(`Expected >=2 bench GLB meshes & >=20 instances, got meshes=${preRaceAudit.benchMeshCount}, instances=${preRaceAudit.benchInstances}`);
@@ -263,11 +264,14 @@ async function runBrowserTests() {
             throw new Error(`Expected 200% phoneBoxH>=28.0 & postBoxH>=17.5, got phoneH=${preRaceAudit.phoneBoxHeight}, postH=${preRaceAudit.postBoxHeight}`);
         }
         if (!preRaceAudit.hasLilyPad || !preRaceAudit.hasReed) throw new Error('Lily pad or river reed hazards missing');
-        if (preRaceAudit.rockCount !== 16 || preRaceAudit.uniqueRockLanes !== 8) {
-            throw new Error(`Expected 16 river rocks across 8 lanes, got rocks=${preRaceAudit.rockCount}, uniqueLanes=${preRaceAudit.uniqueRockLanes}`);
+        // Hazard counts are tuned for 4200 m and scaled by course length (2100 m => half): 16 rocks -> 8 (one per lane in Normal density)
+        const hazardScale = 2100 / 4200;
+        const expectedRocks = Math.round(16 * hazardScale);
+        if (preRaceAudit.rockCount !== expectedRocks || preRaceAudit.uniqueRockLanes !== 8) {
+            throw new Error(`Expected ${expectedRocks} river rocks across 8 lanes, got rocks=${preRaceAudit.rockCount}, uniqueLanes=${preRaceAudit.uniqueRockLanes}`);
         }
-        if (preRaceAudit.lilyCount < 12 || preRaceAudit.reedCount < 24) {
-            throw new Error(`Expected >=12 lily pads & >=24 reeds, got lilies=${preRaceAudit.lilyCount}, reeds=${preRaceAudit.reedCount}`);
+        if (preRaceAudit.lilyCount < Math.round(12 * hazardScale) || preRaceAudit.reedCount < Math.round(24 * hazardScale)) {
+            throw new Error(`Expected >=${Math.round(12 * hazardScale)} lily pads & >=${Math.round(24 * hazardScale)} reeds, got lilies=${preRaceAudit.lilyCount}, reeds=${preRaceAudit.reedCount}`);
         }
         if (preRaceAudit.minRockHazardSep < 18.0) {
             throw new Error(`Rock overlapped another hazard: minRockHazardSep=${preRaceAudit.minRockHazardSep}`);

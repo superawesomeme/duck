@@ -121,6 +121,12 @@ const DEFAULT_RACES = [
 // SHARED TOTE BETTING & SESSION MANAGEMENT
 // ============================================
 const SESSION_STORAGE_KEY = 'quackySession_v1';
+// Course geometry shared by the projector, track profile and tests. The course was originally 4200 m / 184 s;
+// halving the length while halving the target time keeps duck speed (baseSpeed = length / time) identical.
+const COURSE_LENGTH_M = 2100;
+const COURSE_TARGET_DURATION_S = 92;
+const COURSE_BASE_LENGTH_M = 4200; // original length: hazard counts scale by COURSE_LENGTH_M / COURSE_BASE_LENGTH_M
+
 const BROADCAST_CHANNEL_NAME = 'quacky_race_channel';
 
 // ============================================
@@ -130,7 +136,9 @@ const BROADCAST_CHANNEL_NAME = 'quacky_race_channel';
 // interface contract), have it call ThemeManager.register(...), then add ONE entry below.
 // `factory` is the global the script defines; `script` is loaded by the projector on demand.
 const THEME_REGISTRY = [
-    { id: 'village', label: 'British Village', script: 'js/themes/village-theme.js', factory: 'VillageTheme' }
+    { id: 'village', label: 'British Village', script: 'js/themes/village-theme.js', factory: 'VillageTheme' },
+    { id: 'egypt', label: 'Ancient Egypt', script: 'js/themes/egypt-theme.js', factory: 'EgyptTheme' },
+    { id: 'tokyo', label: 'Tokyo', script: 'js/themes/tokyo-theme.js', factory: 'TokyoTheme' }
 ];
 const DEFAULT_THEME_ID = THEME_REGISTRY[0].id;
 

@@ -15,12 +15,19 @@ the **projector** (`index.html`) and the **tote controller** (`admin.html`). Ser
 | `river-world.js` (~1.6k lines) | `RiverWorld`: river core (water + riverbed shaders, channel mesh, hazard templates, trout, `WaterFXSystem`, regatta gates) plus a **facade** that keeps the old API (`sceneryGroup`, `benchGroup`, `bridgesGroup`, `streetAssets`, `getBridgePositions()`, `applyTrackTheme()`…) by delegating to the active theme / `AtmosphereEngine`. |
 | `js/atmosphere-engine.js` | `AtmosphereEngine`: data-driven weather presets (`sunny`, `sunset`, `stormy`, `midnight`). Owns sky dome, PMREM env (built once), `FogExp2`, sun/fill/hemi light values, water/riverbed uniforms, clouds, rain, motes, lightning, `weatherState` + `sunOffset`. Allocated once; presets only retarget uniforms (2.5 s blend). |
 | `js/themes/theme-manager.js` | `ThemeManager` registry/switcher, ref-counted `TextureCache`, `ResourceTracker`. Header comment is the **theme interface contract**. |
-| `js/themes/theme-utils.js` | `ThemeUtils`: shared geometry/canvas helpers for themes (seeded RNG, `mergeParts`, coloured primitives, rock boulder). |
+| `js/themes/theme-utils.js` | `ThemeUtils`: shared geometry/canvas helpers for themes (seeded RNG, `mergeParts`, coloured primitives, rock boulder) plus the scenery kit used by the Egypt/Tokyo themes: `SceneryBatcher` (chunked InstancedMeshes), `applyWindSway`, `buildBankGeometry` (vertex-coloured terrain ribbons), `createArchBridge`, `clearInstancedGroup`. |
+| `js/themes/egypt-theme.js` | `EgyptTheme` ("Ancient Egypt"): pyramids, sphinx, obelisks, temple columns/pylons/colossi, mud-brick huts, palms, papyrus, camel caravans, moored feluccas, sandstone arch bridges; braziers glow via emissive. |
+| `js/themes/tokyo-theme.js` | `TokyoTheme` ("Tokyo"): facade-textured skyscrapers (canvas map + emissive window map), neon sign atlas, machiya, pagoda, shrine halls + torii, sakura (wind-swayed), paper lanterns, elevated train + traffic (two InstancedMeshes updated per frame), Tokyo Tower / Skytree / Mt Fuji on the skyline. |
+
 | `js/themes/village-theme.js` | `VillageTheme` ("British Village"): all riverbank terrain (ribbons merged per material), buildings (incl. the pub archetype), bridges, roads, foliage, Victorian lamps, dry-stone walls, moored rowing boats, willows, reeds, props, traffic, benches. `applyVillageShading()` patches materials with world-space colour variation and wind sway/boat bob (strength = per-material uniform so programs are shared). Scenery batches are chunked every `CHUNK_LENGTH` m (see the comment there before changing it). |
 | `js/perf-stats.js` | Optional `?perf=1` overlay: fps / 1% low / draw calls / triangles / geometries / textures (console every 2 s + `window.__perf`). No-op without the parameter. Hooked after `renderer.render()` in `animate()`. |
 | `script.js` (~3.1k lines) | Projector logic: race state machine, audio, hazards, duck racers, camera, leaderboard, fireworks, BroadcastChannel handler, `animate()` loop. |
 | `tools/` | Servers, generators and tests (see Verification). `tools/package.json` is for GLB generation only (stale three@0.128). |
 | `ATTRIBUTIONS.md`, `APP_INFO.credits` in `data.js` | CC-BY credits for bench, fish, rocks. Update both when adding third-party assets. |
+
+## Course length
+
+`COURSE_LENGTH_M = 2100` / `COURSE_TARGET_DURATION_S = 92` in `data.js` (was 4200 m / 184 s; duck speed `length / time` is unchanged). `tracks.js` derives the finish straight (`length - 120`), `CONFIG.raceDistance` reads it, hazard counts scale by `COURSE_LENGTH_M / COURSE_BASE_LENGTH_M`, and the village theme's bridges / landmark zones live in `COURSE_LAYOUT` (`village-theme.js`). Never hardcode a z beyond ~2100 in theme code.
 
 ## Architecture: admin → projector sync
 
@@ -78,7 +85,7 @@ World geometry and atmosphere are separate. Nothing in a theme may touch sky, fo
 | `build(ctx)` | Per race: `ctx = {track, profile, raceDistance, channel}`. Free the previous build first |
 | `update(dt, elapsed, weatherState)` | Per frame; no allocations; only touch emissive when `weatherState.version` changes |
 | `dispose()` | Free everything the theme owns (geometries, materials incl. arrays and all texture slots, InstancedMeshes, cache URLs) and remove its group |
-| `getBridgePositions()` (optional) | Defaults to `[1150, 2550, 4420]` |
+| `getBridgePositions()` (optional) | Defaults to `[575, 1275, 2210]` |
 
 **Adding a theme (e.g. Desert):** write `js/themes/desert-theme.js` that ends with `ThemeManager.register(DesertTheme)` and exposes `window.DesertTheme`; add `{id, label, script, factory}` to `THEME_REGISTRY` in `data.js`. No HTML or admin edits are needed (`index.html` loads each `script`; the admin select is built from the registry). Reuse `ThemeUtils`.
 

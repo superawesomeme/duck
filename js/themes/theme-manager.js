@@ -41,7 +41,7 @@
  *       every TextureCache texture it acquired. Null all references afterwards.
  *
  * Optional members:
- *   getBridgePositions() -> number[]   z of bridges (hazards avoid them). Default [1150, 2550, 4420].
+ *   getBridgePositions() -> number[]   z of bridges (hazards avoid them). Default [575, 1275, 2210] (half of the original 4200 m course's [1150, 2550, 4420]).
  *   registerGlow(material, baseEmissiveIntensity)   (provided by the theme itself, see Village)
  *
  * ADDING A THEME
@@ -325,7 +325,7 @@
         getBridgePositions() {
             return (this.active && typeof this.active.getBridgePositions === 'function')
                 ? this.active.getBridgePositions()
-                : [1150, 2550, 4420];
+                : [575, 1275, 2210];
         }
     };
 

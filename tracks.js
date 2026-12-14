@@ -142,11 +142,15 @@ const RIVER_TRACKS = [
 // Compatibility alias
 const SPOOKY_TRACKS = RIVER_TRACKS;
 
-// Quintic entrance/exit envelope keeps the start grid (z in [-40, 180]) and finish straight (z >= 4080) exact with C2 derivatives,
+// Quintic entrance/exit envelope keeps the start grid (z in [-40, 180]) and finish straight (z >= COURSE_LENGTH_M - 120) exact with C2 derivatives,
 // while sweeping the rear river (z < -40) dramatically off behind the countryside hills and bridges.
 function createRiverProfile(track) {
     const trackIdx = Math.max(0, RIVER_TRACKS.indexOf(track));
     const rearDir = (trackIdx % 2 === 0) ? 1 : -1;
+    // Finish straight starts 120 m before the line; the 330 m exit blend ends there (was 4080 / 3750 on the 4200 m course)
+    const finishStraightZ = ((typeof COURSE_LENGTH_M !== 'undefined') ? COURSE_LENGTH_M : 2100) - 120;
+    const exitBlendLen = 330;
+    const exitBlendStartZ = finishStraightZ - exitBlendLen;
     return {
         id: track.id,
         name: track.name,
@@ -186,10 +190,10 @@ function createRiverProfile(track) {
                 };
             }
             let e = 1, de = 0, dde = 0;
-            const edge = z < 520 ? (z - 180) / 340 : (4080 - z) / 330;
-            if (z < 520 || z > 3750) {
+            const edge = z < 520 ? (z - 180) / 340 : (finishStraightZ - z) / exitBlendLen;
+            if (z < 520 || z > exitBlendStartZ) {
                 const u = Math.max(0, Math.min(1, edge));
-                const rate = z < 520 ? 1 / 340 : -1 / 330;
+                const rate = z < 520 ? 1 / 340 : -1 / exitBlendLen;
                 e = u * u * u * (10 + u * (-15 + 6 * u));
                 de = 30 * u * u * (1 - u) * (1 - u) * rate;
                 dde = 60 * u * (1 - u) * (1 - 2 * u) * rate * rate;
@@ -243,11 +247,12 @@ function updateCoursePreview(race) {
     const track = resolveRiverTrack(race);
     const profile = createRiverProfile(track);
     const points = [];
+    const courseLen = (typeof COURSE_LENGTH_M !== 'undefined') ? COURSE_LENGTH_M : 2100;
     for (let i = 0; i <= 84; i++) {
-        points.push(`${12 + i * 2.8},${30 - profile.getPoint(i * 50).x * 0.22}`);
+        points.push(`${12 + i * 2.8},${30 - profile.getPoint(i * courseLen / 84).x * 0.22}`);
     }
     const line = points.join(' ');
     const tint = track.accentHex || '#00d4ff';
-    host.innerHTML = `<svg viewBox="0 0 260 60" role="img" aria-label="River course from start to finish"><polyline points="${line}" fill="none" stroke="${tint}" stroke-opacity=".22" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><polyline points="${line}" fill="none" stroke="${tint}" stroke-width="3.5" stroke-linecap="round"/><circle cx="12" cy="30" r="4.5" fill="#ffd426" stroke="#081b2e" stroke-width="1.5"/><circle cx="247.2" cy="30" r="4.5" fill="#ffffff" stroke="#081b2e" stroke-width="1.5"/></svg><div><span class="course-eyebrow">4.2 KM • ${track.timeLabel || 'RIVER COURSE'}</span><strong></strong></div>`;
+    host.innerHTML = `<svg viewBox="0 0 260 60" role="img" aria-label="River course from start to finish"><polyline points="${line}" fill="none" stroke="${tint}" stroke-opacity=".22" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><polyline points="${line}" fill="none" stroke="${tint}" stroke-width="3.5" stroke-linecap="round"/><circle cx="12" cy="30" r="4.5" fill="#ffd426" stroke="#081b2e" stroke-width="1.5"/><circle cx="247.2" cy="30" r="4.5" fill="#ffffff" stroke="#081b2e" stroke-width="1.5"/></svg><div><span class="course-eyebrow">${(courseLen / 1000).toFixed(1)} KM • ${track.timeLabel || 'RIVER COURSE'}</span><strong></strong></div>`;
     host.querySelector('strong').textContent = track.name;
 }
