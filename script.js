@@ -4,8 +4,8 @@
 const CONFIG = {
     racerCount: 8,
     duckCount: 8,
-    raceDistance: 4200,
-    targetDuration: 184,
+    raceDistance: (typeof COURSE_LENGTH_M !== 'undefined') ? COURSE_LENGTH_M : 2100,
+    targetDuration: (typeof COURSE_TARGET_DURATION_S !== 'undefined') ? COURSE_TARGET_DURATION_S : 92,
     roadWidth: 120,
     racerScale: 7.44
 };
@@ -185,6 +185,7 @@ function unlockAudioOnce() {
     });
     if (typeof raceAudio !== 'undefined') {
         raceAudio.init();
+        if (typeof ambientBus !== 'undefined') ambientBus.connect();
     }
 }
 window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
@@ -294,7 +295,7 @@ function applyAudioSettings(customSettings) {
     if (Array.isArray(leafAudioPool)) {
         leafAudioPool.forEach(a => { a.volume = 0.82 * currentImpactVolumeFactor; });
     }
-    if (sfxEngine) sfxEngine.volume = 0.55 * currentEngineVolumeFactor;
+    if (sfxEngine) sfxEngine.volume = 0.55 * currentEngineVolumeFactor * ambientFallbackScale();
     if (sfxStart) sfxStart.volume = 1.0 * currentAnnouncerVolumeFactor;
     if (sfxWinner) sfxWinner.volume = 1.0 * currentAnnouncerVolumeFactor;
 
@@ -563,6 +564,80 @@ class RaceAudio {
     }
 }
 const raceAudio = new RaceAudio();
+
+/**
+ * Ambient river bed. The two HTMLAudio loops (sfxRace / sfxEngine) are routed through the shared AudioContext:
+ *   element -> fade gain -> low-pass (rolls off the hiss) -> trim gain (sits the bed well under SFX/commentary) -> out.
+ * Element .volume stays the 0..1 admin-volume factor, so mute / volume / lerp logic elsewhere is unchanged.
+ * If Web Audio is unavailable the elements play directly, attenuated by AMBIENT_FALLBACK_VOLUME.
+ */
+const AMBIENT_TRIM_GAIN = 0.2;          // overall level of the river bed (was effectively 1.0 / 0.55)
+const AMBIENT_LOWPASS_HZ = 1500;        // gentle roll-off of harsh highs
+const AMBIENT_FALLBACK_VOLUME = 0.2;
+function ambientFallbackScale() { return ambientBus.ready ? 1 : AMBIENT_FALLBACK_VOLUME; }
+const ambientBus = {
+    ready: false,
+    failed: false,
+    lowpass: null,
+    trim: null,
+    fades: new Map(),
+    connect() {
+        if (this.ready || this.failed) return this.ready;
+        const ctx = raceAudio.ctx;
+        if (!ctx) return false;
+        try {
+            this.lowpass = ctx.createBiquadFilter();
+            this.lowpass.type = 'lowpass';
+            this.lowpass.frequency.value = AMBIENT_LOWPASS_HZ;
+            this.lowpass.Q.value = 0.6;
+            this.trim = ctx.createGain();
+            this.trim.gain.value = AMBIENT_TRIM_GAIN;
+            this.lowpass.connect(this.trim);
+            this.trim.connect(ctx.destination);
+            [sfxRace, sfxEngine].forEach(a => {
+                const src = ctx.createMediaElementSource(a);
+                const fade = ctx.createGain();
+                fade.gain.value = 0;
+                src.connect(fade);
+                fade.connect(this.lowpass);
+                this.fades.set(a, fade);
+            });
+            this.ready = true;
+        } catch (e) {
+            this.failed = true;
+        }
+        return this.ready;
+    },
+    /** Smoothly ramp one loop in (seconds). Without Web Audio the element is simply left at its volume. */
+    fadeIn(audio, seconds = 1.6) {
+        const fade = this.fades.get(audio);
+        const ctx = raceAudio.ctx;
+        if (!fade || !ctx) return;
+        const g = fade.gain, now = ctx.currentTime;
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+        g.linearRampToValueAtTime(1, now + seconds);
+    },
+    /** Ramp a loop to silence, then run onDone (pause). */
+    fadeOut(audio, seconds = 0.6, onDone) {
+        const fade = this.fades.get(audio);
+        const ctx = raceAudio.ctx;
+        if (!fade || !ctx) { if (onDone) onDone(); return; }
+        const g = fade.gain, now = ctx.currentTime;
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+        g.linearRampToValueAtTime(0, now + seconds);
+        if (onDone) setTimeout(onDone, seconds * 1000 + 30);
+    },
+    /** Jump a loop's fade gain to silence immediately (used when a loop is hard-stopped). */
+    silence(audio) {
+        const fade = this.fades.get(audio);
+        if (fade && raceAudio.ctx) {
+            fade.gain.cancelScheduledValues(raceAudio.ctx.currentTime);
+            fade.gain.setValueAtTime(0, raceAudio.ctx.currentTime);
+        }
+    }
+};
 window.onTroutSplash = (wx, wz, intensity) => {
     if (typeof camera !== 'undefined' && camera && currentImpactVolumeFactor > 0) {
         const dx = camera.position.x - wx;
@@ -582,12 +657,16 @@ let fadeInterval = null;
 function startRaceAudio() {
     if (fadeInterval) clearInterval(fadeInterval);
     applyAudioSettings();
+    raceAudio.init();
+    ambientBus.connect();
     sfxRace.currentTime = 0;
-    sfxRace.volume = currentEngineVolumeFactor;
+    sfxRace.volume = currentEngineVolumeFactor * ambientFallbackScale();
     sfxRace.loop = true;
     raceAudioTargetVolume = currentEngineVolumeFactor;
     if (currentEngineVolumeFactor > 0) {
+        ambientBus.silence(sfxRace);
         sfxRace.play().catch(() => {});
+        ambientBus.fadeIn(sfxRace, 2.0);
     }
 }
 
@@ -856,6 +935,13 @@ function generateTrackHazards(customSettings) {
         reedCount = 36 + Math.floor(Math.random() * 9);
     }
 
+    // Counts above were tuned for the original course length; keep the same hazards-per-metre on the shorter course
+    const hazardLenScale = CONFIG.raceDistance / ((typeof COURSE_BASE_LENGTH_M !== 'undefined') ? COURSE_BASE_LENGTH_M : 4200);
+    const scaleCount = (n) => Math.max(2, Math.round(n * hazardLenScale));
+    rockCount = scaleCount(rockCount);
+    lilyCount = scaleCount(lilyCount);
+    reedCount = scaleCount(reedCount);
+
     const placedHazards = [];
     const laneSpacing = 13.0;
     const leftBound = -((CONFIG.racerCount - 1) * laneSpacing) / 2;
@@ -864,7 +950,7 @@ function generateTrackHazards(customSettings) {
     const minRockZ = 0.09 * CONFIG.raceDistance;
     const maxRockZ = 0.90 * CONFIG.raceDistance;
     const bandWidth = (maxRockZ - minRockZ) / Math.max(1, rockCount);
-    const bridges = (typeof RiverWorld.getBridgePositions === 'function') ? RiverWorld.getBridgePositions() : [1150, 2550, 4420];
+    const bridges = (typeof RiverWorld.getBridgePositions === 'function') ? RiverWorld.getBridgePositions() : [575, 1275, 2210];
     let rockLanePool = [];
     let lastRockLane = -1;
 
@@ -2488,11 +2574,15 @@ document.getElementById('start-btn').addEventListener('click', async () => {
     raceAudio.playQuackChorus();
 
     applyAudioSettings();
+    raceAudio.init();
+    ambientBus.connect();
     sfxEngine.currentTime = 0;
     sfxEngine.loop = true;
-    sfxEngine.volume = 0.55 * currentEngineVolumeFactor;
+    sfxEngine.volume = 0.55 * currentEngineVolumeFactor * ambientFallbackScale();
     if (currentEngineVolumeFactor > 0) {
+        ambientBus.silence(sfxEngine);
         sfxEngine.play().catch(() => {});
+        ambientBus.fadeIn(sfxEngine, 2.5);
     }
 });
 
@@ -2579,8 +2669,13 @@ document.getElementById('restart-btn').addEventListener('click', () => {
         clearInterval(fadeInterval);
         fadeInterval = null;
     }
-    sfxRace.pause(); sfxRace.currentTime = 0; sfxRace.volume = 0;
-    sfxEngine.pause(); sfxEngine.currentTime = 0;
+    sfxRace.pause(); sfxRace.currentTime = 0; sfxRace.volume = 0; ambientBus.silence(sfxRace);
+    if (!sfxEngine.paused && ambientBus.ready) {
+        // intro flyby bed: ease out instead of cutting
+        ambientBus.fadeOut(sfxEngine, 0.8, () => { sfxEngine.pause(); sfxEngine.currentTime = 0; });
+    } else {
+        sfxEngine.pause(); sfxEngine.currentTime = 0; ambientBus.silence(sfxEngine);
+    }
     sfxStart.pause(); sfxStart.currentTime = 0;
     sfxWinner.pause(); sfxWinner.currentTime = 0;
 
@@ -2789,8 +2884,6 @@ function updateCamera(time, delta, leadRacer) {
 
         if (p >= 1.0) {
             introFlybyActive = false;
-            sfxEngine.pause();
-            sfxEngine.currentTime = 0;
             setRaceState(RACE_STATE.COUNTDOWN);
             runCountdownSequence();
         }
@@ -2950,10 +3043,10 @@ function animate() {
     }
 
     if (sfxRace && !sfxRace.paused) {
-        if (Math.abs(sfxRace.volume - raceAudioTargetVolume) > 0.005) {
-            sfxRace.volume = THREE.MathUtils.lerp(sfxRace.volume, raceAudioTargetVolume, Math.min(1.0, deltaReal * 4.0));
+        if (Math.abs(sfxRace.volume - raceAudioTargetVolume * ambientFallbackScale()) > 0.005) {
+            sfxRace.volume = THREE.MathUtils.lerp(sfxRace.volume, raceAudioTargetVolume * ambientFallbackScale(), Math.min(1.0, deltaReal * 4.0));
         } else {
-            sfxRace.volume = raceAudioTargetVolume;
+            sfxRace.volume = raceAudioTargetVolume * ambientFallbackScale();
         }
     }
 

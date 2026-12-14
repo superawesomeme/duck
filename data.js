@@ -121,6 +121,12 @@ const DEFAULT_RACES = [
 // SHARED TOTE BETTING & SESSION MANAGEMENT
 // ============================================
 const SESSION_STORAGE_KEY = 'quackySession_v1';
+// Course geometry shared by the projector, track profile and tests. The course was originally 4200 m / 184 s;
+// halving the length while halving the target time keeps duck speed (baseSpeed = length / time) identical.
+const COURSE_LENGTH_M = 2100;
+const COURSE_TARGET_DURATION_S = 92;
+const COURSE_BASE_LENGTH_M = 4200; // original length: hazard counts scale by COURSE_LENGTH_M / COURSE_BASE_LENGTH_M
+
 const BROADCAST_CHANNEL_NAME = 'quacky_race_channel';
 
 // ============================================

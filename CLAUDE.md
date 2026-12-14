@@ -22,6 +22,10 @@ the **projector** (`index.html`) and the **tote controller** (`admin.html`). Ser
 | `tools/` | Servers, generators and tests (see Verification). `tools/package.json` is for GLB generation only (stale three@0.128). |
 | `ATTRIBUTIONS.md`, `APP_INFO.credits` in `data.js` | CC-BY credits for bench, fish, rocks. Update both when adding third-party assets. |
 
+## Course length
+
+`COURSE_LENGTH_M = 2100` / `COURSE_TARGET_DURATION_S = 92` in `data.js` (was 4200 m / 184 s; duck speed `length / time` is unchanged). `tracks.js` derives the finish straight (`length - 120`), `CONFIG.raceDistance` reads it, hazard counts scale by `COURSE_LENGTH_M / COURSE_BASE_LENGTH_M`, and the village theme's bridges / landmark zones live in `COURSE_LAYOUT` (`village-theme.js`). Never hardcode a z beyond ~2100 in theme code.
+
 ## Architecture: admin → projector sync
 
 Two channels carry state; both are same-origin browser APIs (admin and projector must be on the same origin/browser).
@@ -78,7 +82,7 @@ World geometry and atmosphere are separate. Nothing in a theme may touch sky, fo
 | `build(ctx)` | Per race: `ctx = {track, profile, raceDistance, channel}`. Free the previous build first |
 | `update(dt, elapsed, weatherState)` | Per frame; no allocations; only touch emissive when `weatherState.version` changes |
 | `dispose()` | Free everything the theme owns (geometries, materials incl. arrays and all texture slots, InstancedMeshes, cache URLs) and remove its group |
-| `getBridgePositions()` (optional) | Defaults to `[1150, 2550, 4420]` |
+| `getBridgePositions()` (optional) | Defaults to `[575, 1275, 2210]` |
 
 **Adding a theme (e.g. Desert):** write `js/themes/desert-theme.js` that ends with `ThemeManager.register(DesertTheme)` and exposes `window.DesertTheme`; add `{id, label, script, factory}` to `THEME_REGISTRY` in `data.js`. No HTML or admin edits are needed (`index.html` loads each `script`; the admin select is built from the registry). Reuse `ThemeUtils`.
 

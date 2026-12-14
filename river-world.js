@@ -162,7 +162,7 @@
             this.waterFX = null;
             this.activeTrack = null;
             this.activeProfile = null;
-            this.activeRaceDistance = 4200;
+            this.activeRaceDistance = (typeof COURSE_LENGTH_M !== 'undefined') ? COURSE_LENGTH_M : 2100;
             this._lastBuild = null;
         }
 
@@ -253,7 +253,7 @@
         buildRiverAndTerrain(profile, raceDistance, track) {
             this.activeProfile = profile;
             this.activeRaceDistance = raceDistance;
-            const channel = { halfWidth: 60.0, minZ: -1800, maxZ: raceDistance + 2200, stepZ: 18 };
+            const channel = { halfWidth: 60.0, minZ: -1800, maxZ: raceDistance + 1500, stepZ: 18 };
             this.buildRiverChannel(profile, channel);
             this._lastBuild = { track, profile, raceDistance, channel };
             global.ThemeManager.build(this._lastBuild);

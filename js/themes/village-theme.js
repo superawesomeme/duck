@@ -981,7 +981,7 @@
             } else if (swayMode > 0) {
                 const weight = swayMode === 1 ? 'clamp(0.1 + position.y * 0.7, 0.0, 1.0)'
                     : swayMode === 2 ? 'clamp(position.y, 0.0, 1.0) * clamp(position.y, 0.0, 1.0)'
-                        : 'clamp(length(position.xz) * 1.7 + (0.7 - position.y) * 0.4, 0.0, 1.0)';
+                        : 'clamp(length(position.xz) * 1.8, 0.0, 1.0) * (0.55 + 0.45 * clamp((0.8 - position.y) / 0.7, 0.0, 1.0))'; // willow: trunk stays put, hanging fronds swing most
                 const gain = swayMode === 1 ? '1.0' : swayMode === 2 ? '2.0' : '1.6';
                 swayCode = `
                     #ifdef USE_INSTANCING
@@ -1151,6 +1151,16 @@
         return mergeParts(parts);
     }
 
+    // Moored canoe: the clinker rowing boat stretched into a long, slender hull (32 m x 5.6 m, ~2x the old length) so it reads
+    // against 7 m ducks. It stays decorative (instanced scenery, not in activeHazards) and is moored clear of the duck lanes.
+    const CANOE_LENGTH = 32, CANOE_BEAM = 5.6;
+    function createCanoeGeometry() {
+        const g = createRowingBoatGeometry();
+        g.scale(CANOE_BEAM / 5.0, 1.6, CANOE_LENGTH / 16);
+        g.computeBoundingSphere();
+        return g;
+    }
+
     // Fan of reed blades with cattail heads. 1 unit tall (blade tips) — instance scale sets metres.
     function createReedClumpGeometry() {
         const rng = createSeededRandom(777);
@@ -1182,32 +1192,119 @@
         return mergeParts(parts);
     }
 
-    // Weeping willow: short trunk, domed crown, ring of drooping frond strips.
+    // Weeping willow (Salix x sepulcralis). Unit height ~0.95; instance scale sets metres.
+    //  - leaning, tapered, fluted trunk that forks into 3 arching limbs (bark: ridged, dark furrows / lighter ridges)
+    //  - broad overarching crown of overlapping, flattened leaf lobes (organic multi-lobe dome, not one blob)
+    //  - ~64 hanging curtain fronds: tapered ribbons that leave the crown rim, arc outwards then fall almost to the
+    //    ground, each with its own length / sway-phase-friendly offset. Tips are pointed and lighter.
+    // Vertex colours only (shared 'willow' material); sway mode 4 weights by distance from the trunk axis and drop.
     function createWeepingWillowGeometry() {
         const rng = createSeededRandom(31337);
         const parts = [];
-        parts.push(makeColoredCyl(0.07, 0.13, 0.66, 7, 0x5a4328, 0, 0.33, 0));
-        const dome = new THREE.IcosahedronGeometry(0.34, 1);
-        dome.scale(1.0, 0.62, 1.0);
-        dome.translate(0, 0.66, 0);
-        parts.push(normalizeForMerge(dome, (_x, y) => {
-            const t = THREE.MathUtils.clamp((y - 0.45) / 0.45, 0, 1);
-            return [0.20 + t * 0.12, 0.40 + t * 0.14, 0.17 + t * 0.06];
-        }));
-        const fronds = 22, segs = 5;
+        const LEAN = 0.05;   // trunk top leans towards +x
+
+        // ---- bark helpers -------------------------------------------------------------
+        const barkColour = (a, y) => {
+            // a: angle round the trunk; ridges (cos) lighter, furrows darker; slightly paler towards the top
+            const ridge = 0.5 + 0.5 * Math.cos(a * 7.0 + y * 6.0);
+            const k = 0.55 + 0.45 * ridge;
+            const lift = 0.9 + 0.2 * THREE.MathUtils.clamp(y / 0.5, 0, 1);
+            return [0.30 * k * lift, 0.20 * k * lift, 0.11 * k * lift];
+        };
+
+        // Lathe-style fluted trunk: radius tapers 0.060 -> 0.030, root flare at the base, fluted by angle noise.
+        const trunkSegs = 7, trunkSides = 9;
+        const tPos = [], tIdx = [];
+        const trunkTop = 0.56;
+        for (let s = 0; s <= trunkSegs; s++) {
+            const t = s / trunkSegs;
+            const y = t * trunkTop;
+            const flare = 1.0 + 0.6 * Math.pow(1 - t, 4);
+            const r0 = (0.072 - 0.034 * t) * flare;
+            const cx = LEAN * t * t;
+            for (let k = 0; k < trunkSides; k++) {
+                const a = (k / trunkSides) * Math.PI * 2;
+                const fl = 1.0 + 0.16 * Math.cos(a * 3 + t * 5.0) + 0.08 * Math.cos(a * 5 + 1.7);
+                tPos.push(cx + Math.cos(a) * r0 * fl, y, Math.sin(a) * r0 * fl);
+            }
+        }
+        for (let s = 0; s < trunkSegs; s++) {
+            for (let k = 0; k < trunkSides; k++) {
+                const a = s * trunkSides + k, b = s * trunkSides + (k + 1) % trunkSides;
+                const c = a + trunkSides, d = b + trunkSides;
+                tIdx.push(a, c, b, b, c, d);
+            }
+        }
+        const trunk = new THREE.BufferGeometry();
+        trunk.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
+        trunk.setIndex(tIdx);
+        trunk.computeVertexNormals();
+        parts.push(normalizeForMerge(trunk, (x, y, z) => barkColour(Math.atan2(z, x - LEAN * Math.pow(y / trunkTop, 2)), y)));
+
+        // Three limbs arching out from the fork into the crown (tapered, bent cylinders)
+        const limbAngles = [0.4, 2.55, 4.5];
+        for (let i = 0; i < limbAngles.length; i++) {
+            const a = limbAngles[i] + (rng() - 0.5) * 0.4;
+            const limb = new THREE.CylinderGeometry(0.014, 0.030, 0.32, 6, 3);
+            limb.translate(0, 0.16, 0);
+            // bend outwards: rotate about z so the limb leans, then spin round the trunk
+            limb.rotateZ(-0.62);
+            limb.rotateY(a);
+            limb.translate(LEAN, trunkTop - 0.04, 0);
+            parts.push(normalizeForMerge(limb, (x, y, z) => barkColour(Math.atan2(z, x), y * 0.8)));
+        }
+
+        // ---- crown: broad domed mass of overlapping leaf lobes (centre, inner ring, drooping outer ring) -----
+        const lobeCols = [[0.17, 0.38, 0.12], [0.21, 0.43, 0.14], [0.15, 0.34, 0.12], [0.24, 0.46, 0.15]];
+        const lobes = [[0.0, 0.0, 0.86, 0.30], [0.9, 0.12, 0.93, 0.20], [3.9, 0.14, 0.92, 0.20]];
+        for (let i = 0; i < 8; i++) lobes.push([i * Math.PI / 4 + 0.2 + (rng() - 0.5) * 0.3, 0.27 + rng() * 0.04, 0.76 + rng() * 0.05, 0.22 + rng() * 0.03]);
+        for (let i = 0; i < 9; i++) lobes.push([i * Math.PI * 2 / 9 + 0.5 + (rng() - 0.5) * 0.3, 0.43 + rng() * 0.05, 0.63 + rng() * 0.05, 0.15 + rng() * 0.03]);
+        for (let i = 0; i < lobes.length; i++) {
+            const [ang, rad, ly, size] = lobes[i];
+            const g = new THREE.IcosahedronGeometry(size, 1);
+            // organic irregularity: jitter vertices radially (shared verts by position hash so no cracks)
+            const pa = g.attributes.position;
+            const seen = new Map();
+            for (let v = 0; v < pa.count; v++) {
+                const key = pa.getX(v).toFixed(4) + '|' + pa.getY(v).toFixed(4) + '|' + pa.getZ(v).toFixed(4);
+                let j = seen.get(key);
+                if (j === undefined) { j = 0.84 + rng() * 0.30; seen.set(key, j); }
+                pa.setXYZ(v, pa.getX(v) * j, pa.getY(v) * j, pa.getZ(v) * j);
+            }
+            g.scale(1.0, 0.78, 1.0);
+            g.translate(Math.cos(ang) * rad + LEAN, ly, Math.sin(ang) * rad);
+            const base = lobeCols[i % lobeCols.length];
+            const ly0 = ly;
+            parts.push(normalizeForMerge(g, (_x, y) => {
+                const t = THREE.MathUtils.clamp((y - (ly0 - size * 0.7)) / (size * 1.4), 0, 1);
+                const sh = 0.62 + 0.55 * t;     // shaded under each lobe, sunlit on top
+                return [base[0] * sh, base[1] * sh, base[2] * sh];
+            }));
+        }
+
+        // ---- hanging fronds: thin tapered ribbons from under the crown rim, falling in staggered curtains ----
+        // They start OUTSIDE the trunk (r >= ~0.3) so a clear "room" with the trunk visible is left beneath the tree.
+        const fronds = 88, segs = 7;
         for (let f = 0; f < fronds; f++) {
-            const a = (f / fronds) * Math.PI * 2 + rng() * 0.25;
-            const len = 0.82 + rng() * 0.3;
-            const reach = 0.50 + rng() * 0.12;
-            const pp = [];
-            const idx = [];
+            const a = (f / fronds) * Math.PI * 2 + (rng() - 0.5) * 0.10;
+            const layer = f % 3;                                      // 0 outer, 1 middle, 2 inner curtain
+            const startR = 0.46 - layer * 0.07 + (rng() - 0.5) * 0.04;
+            const startY = 0.68 - layer * 0.04 + rng() * 0.04;
+            const bottom = 0.07 + rng() * 0.20 + layer * 0.05;       // ragged hem, 0.07..0.32
+            const len = startY - bottom;
+            const reach = 0.04 + rng() * 0.06;                        // slight outward flare as it falls
+            const wob = (rng() - 0.5) * 0.045;
+            const w0 = 0.020 + rng() * 0.010;                         // half-width at the top (thin)
+            const ca = Math.cos(a), sa = Math.sin(a);
+            const tx = -sa, tz = ca;
+            const pp = [], idx = [];
             for (let s = 0; s <= segs; s++) {
                 const t = s / segs;
-                const r = 0.22 + reach * Math.sin(t * Math.PI * 0.5) * 0.9;
-                const y = 0.74 - len * Math.pow(t, 1.15) * 0.78;
-                const hw = 0.055 * (1 - 0.55 * t);
-                const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
-                const tx = -Math.sin(a), tz = Math.cos(a);
+                const r = startR + reach * Math.sin(t * Math.PI * 0.6);
+                const y = startY - len * (1.0 - Math.pow(1.0 - t, 1.5));
+                const hw = Math.max(0.003, w0 * (1.0 - 0.85 * Math.pow(t, 1.3)));
+                const sway = Math.sin(t * 5.0 + f * 1.3) * wob * t;
+                const cx = ca * r + tx * sway + LEAN, cz = sa * r + tz * sway;
                 pp.push(cx - tx * hw, y, cz - tz * hw, cx + tx * hw, y, cz + tz * hw);
             }
             for (let s = 0; s < segs; s++) {
@@ -1218,9 +1315,11 @@
             g.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
             g.setIndex(idx);
             g.computeVertexNormals();
+            // deep green at the crown, fresh spring green towards the tips; inner curtains are darker
+            const yTop = startY, yDrop = len, shade = 1.0 - layer * 0.14;
             parts.push(normalizeForMerge(g, (_x, y) => {
-                const t = THREE.MathUtils.clamp((0.74 - y) / 0.7, 0, 1);
-                return [0.22 + t * 0.40, 0.44 + t * 0.30, 0.16 + t * 0.10];
+                const m = Math.pow(THREE.MathUtils.clamp((yTop - y) / yDrop, 0, 1), 1.2);
+                return [(0.17 + m * 0.20) * shade, (0.38 + m * 0.20) * shade, (0.12 + m * 0.07) * shade];
             }));
         }
         return mergeParts(parts);
@@ -1248,6 +1347,19 @@
     // 825 m measured ~6% fewer calls than 550 m; >= 900 m trips tools/test-tracks.mjs' rebuild-memory invariant
     // (rarely-seen geometries such as the phone box are uploaded from a different camera view), so keep it at 825.
     const CHUNK_LENGTH = 825;
+
+    // Fixed landmark layout along the course (z, metres). The course is 2100 m (half the original 4200 m), so the
+    // bridges sit at half their old z and the five rigid landmark zones (their footprints do not shrink) are re-packed so
+    // each one still clears every bridge. `half` is the zone half-length used to keep ordinary houses out of it.
+    const COURSE_LAYOUT = {
+        bridges: [575, 1275, 2210],           // 3rd is the finish bridge beyond the line
+        plaza:      { z: 340,  side: -1, half: 150 },  // Silver Dormouse statue plaza
+        playground1:{ z: 380,  side:  1, half: 150 },
+        playground2:{ z: 900,  side: -1, half: 150 },
+        pitch:      { z: 1700, side: -1, half: 220 },  // football pitch (180 m long)
+        industrial: { z: 1740, side:  1, half: 310 }   // Quack Industrial Park (470 m yard)
+    };
+    const COURSE_DEFAULT_LENGTH = (typeof COURSE_LENGTH_M !== 'undefined') ? COURSE_LENGTH_M : 2100;
 
     class VillageThemeImpl {
         constructor() {
@@ -1283,7 +1395,7 @@
             this.playgroundAssets = null;
             this.zoneAssets = null;
             this.bulbAssets = null;
-            this.bridgeZPositions = [1150, 2550, 4420];
+            this.bridgeZPositions = COURSE_LAYOUT.bridges.slice();
             this.trafficItems = [];
             this.trafficLights = [];
             this.benchParts = null;
@@ -1298,7 +1410,7 @@
             this.vehicleInstMeshes = null;
             this.trafficLightBulbMeshes = null;
             this.activeProfile = null;
-            this.activeRaceDistance = 4200;
+            this.activeRaceDistance = COURSE_DEFAULT_LENGTH;
             this._tlColors = null;
             this._trafficDummy = null;
         }
@@ -2287,7 +2399,7 @@
                         pennant: createPennantGeometry(),
                         rockBoulder: createRockBoulderGeometry(),
                         dryStoneWall: createDryStoneWallGeometry(),
-                        rowingBoat: createRowingBoatGeometry(),
+                        rowingBoat: createCanoeGeometry(),
                         reedClump: createReedClumpGeometry(),
                         weepingWillow: createWeepingWillowGeometry(),
                         streetLight: this.streetAssets.streetLight,
@@ -2379,13 +2491,9 @@
 
             // Special residential-punctuating zones (~17% coverage, preserving ~83% British village & countryside)
             const isInSpecialZone = (z, side) => {
-                if (side === -1) {
-                    return (z > 440 && z < 740)     // Silver Dormouse Statue Plaza
-                        || (z > 1700 && z < 2140)   // Village Football Pitch
-                        || (z > 3500 && z < 3800);  // Playground 2
-                }
-                return (z > 1430 && z < 1730)       // Playground 1
-                    || (z > 2740 && z < 3360);      // Quack Industrial Park
+                const L = COURSE_LAYOUT;
+                const inZ = (zone) => zone.side === side && Math.abs(z - zone.z) < zone.half;
+                return inZ(L.plaza) || inZ(L.playground1) || inZ(L.playground2) || inZ(L.pitch) || inZ(L.industrial);
             };
 
             // 1. Heavy Timber Embankment Pilings (every 10m along bank edges, y = 8.4m) + Deep Underwater Pebbles & River Weeds
@@ -2908,7 +3016,7 @@
             }
 
             // 6. Red & White Racing Barriers near Start, Bridges & Finish (clear of bridge ramps)
-            const barrierZones = [[-60, 160], [1040, 1260], [2440, 2660], [4040, 4280]];
+            const barrierZones = [[-60, 160], [COURSE_LAYOUT.bridges[0] - 110, COURSE_LAYOUT.bridges[0] + 110], [COURSE_LAYOUT.bridges[1] - 110, COURSE_LAYOUT.bridges[1] + 110], [raceDistance - 160, raceDistance + 80]];
             for (const [z0, z1] of barrierZones) {
                 for (let z = z0; z <= z1; z += 22) {
                     if (this.bridgeZPositions.some(bz => Math.abs(z - bz) < 34)) continue;
@@ -2981,9 +3089,12 @@
             }
 
             // 8. Roadside Zebra Crossings, Traffic Lights, Belisha Beacons, Traffic Cones, K6 Phone Boxes & Moving Vehicles
+            const L = COURSE_LAYOUT;
             const crossingSpecs = [
-                [590, -1], [1085, -1], [1215, 1], [1580, 1], [1920, -1],
-                [2485, -1], [2615, 1], [3050, 1], [3650, -1]
+                [L.plaza.z, L.plaza.side], [L.playground1.z, L.playground1.side], [L.playground2.z, L.playground2.side],
+                [L.pitch.z, L.pitch.side], [L.industrial.z, L.industrial.side],
+                [L.bridges[0] - 65, -1], [L.bridges[0] + 65, 1],
+                [L.bridges[1] - 65, -1], [L.bridges[1] + 65, 1]
             ];
             crossingSpecs.forEach(([cz, side], cIdx) => {
                 const cPt = profile.getPoint(cz);
@@ -3115,9 +3226,9 @@
             });
             this.updateTraffic(0.016, 0);
 
-            // 9. SPECIAL ZONE 1: Silver Low-Poly Dormouse Statue Plaza (side = -1, z = 590)
+            // 9. SPECIAL ZONE 1: Silver Low-Poly Dormouse Statue Plaza (side = -1, COURSE_LAYOUT.plaza.z)
             {
-                const dZ = 590;
+                const dZ = COURSE_LAYOUT.plaza.z;
                 const dPt = profile.getPoint(dZ);
                 const pYaw = dPt.heading + Math.PI / 2;
                 const cX = dPt.x - 228.0 * dPt.right.x;
@@ -3145,8 +3256,8 @@
                 addInst('vertexColorPbr', 'postBox', dPt.x - 170 * dPt.right.x - 24 * dPt.tangent.x, tier1Y(170), dPt.z - 170 * dPt.right.z - 24 * dPt.tangent.z, 1.0, 1.0, 1.0, 0xffffff, 0, pYaw, 0, false);
             }
 
-            // 10. SPECIAL ZONES 2 & 5: British Village Playgrounds ([1580, +1] and [3650, -1])
-            for (const [pgZ, pSide] of [[1580, 1], [3650, -1]]) {
+            // 10. SPECIAL ZONES 2 & 5: British Village Playgrounds (COURSE_LAYOUT.playground1 / playground2)
+            for (const [pgZ, pSide] of [[COURSE_LAYOUT.playground1.z, 1], [COURSE_LAYOUT.playground2.z, -1]]) {
                 const pgPt = profile.getPoint(pgZ);
                 const pYaw = (pSide === -1) ? (pgPt.heading + Math.PI / 2) : (pgPt.heading - Math.PI / 2);
                 const offC = 228.0;
@@ -3181,9 +3292,9 @@
                 addInst('vertexColorPbr', 'litterBin', cx - pSide * 48 * pgPt.right.x + 22 * pgPt.tangent.x, py + 0.6, cz - pSide * 48 * pgPt.right.z + 22 * pgPt.tangent.z, 1.5, 1.5, 1.5, 0xffffff, 0, pYaw, 0, false);
             }
 
-            // 11. SPECIAL ZONE 3: Striped British Village Football Pitch (side = -1, z = 1920)
+            // 11. SPECIAL ZONE 3: Striped British Village Football Pitch (side = -1, COURSE_LAYOUT.pitch.z)
             {
-                const fpZ = 1920;
+                const fpZ = COURSE_LAYOUT.pitch.z;
                 const fPt = profile.getPoint(fpZ);
                 const side = -1;
                 const offC = 236.0;
@@ -3204,7 +3315,7 @@
                 pitchLines.rotation.y = fPt.heading + Math.PI / 2;
                 this.sidingsGroup.add(pitchLines);
 
-                // Both White Football Goals at ends of 180m pitch (z = 1920 ± 89m)
+                // Both White Football Goals at ends of 180m pitch (pitch z ± 89m)
                 addInst('vertexColorPbr', 'goalPost', cx + 89 * fPt.tangent.x, py, cz + 89 * fPt.tangent.z, 1.15, 1.15, 1.15, 0xffffff, 0, fPt.heading + Math.PI, 0, true);
                 addInst('vertexColorPbr', 'goalPost', cx - 89 * fPt.tangent.x, py, cz - 89 * fPt.tangent.z, 1.15, 1.15, 1.15, 0xffffff, 0, fPt.heading, 0, true);
 
@@ -3221,9 +3332,9 @@
                 }
             }
 
-            // 12. SPECIAL ZONE 4: Quack Industrial Park (side = +1, z = 2780..3320, centered 3050)
+            // 12. SPECIAL ZONE 4: Quack Industrial Park (side = +1, +-235 m about COURSE_LAYOUT.industrial.z)
             {
-                const ipZ = 3050;
+                const ipZ = COURSE_LAYOUT.industrial.z;
                 const iPt = profile.getPoint(ipZ);
                 const side = 1;
                 const riverFaceYaw = iPt.heading - Math.PI / 2;
@@ -3430,7 +3541,8 @@
                     }
                 }
 
-                // Moored clinker rowing boats alongside the timber banks (|x| 55.4-60.2 m: outside the +-50 m duck lanes)
+                // Moored canoes alongside the timber banks: hull spans |x| 54.2-59.8 m, clear of the +-49.5 m duck lane limit (+ duck half-width)
+                // and of the 60.5 m bank pilings. Purely decorative scenery: never added to activeHazards, so ducks cannot touch them.
                 const boats = [];
                 const boatTints = [0xffffff, 0xe9f1ff, 0xfff0dd, 0xeaffec];
                 for (let z = -380; z <= raceDistance + 300; z += 190) {
@@ -3443,7 +3555,7 @@
                         const pt = profile.getPoint(bz);
                         boats.push({ z: bz, side });
                         addInst('rowboat', 'rowingBoat',
-                            pt.x + side * 57.8 * pt.right.x, -0.05, pt.z + side * 57.8 * pt.right.z,
+                            pt.x + side * 57.0 * pt.right.x, -0.05, pt.z + side * 57.0 * pt.right.z,
                             1.0, 1.0, 1.0, tint, 0, pt.heading + flip, 0, false);
                     }
                 }
@@ -3460,7 +3572,7 @@
                         const yaw = decoRng() * 6.28;
                         const tint = reedTints[Math.floor(decoRng() * reedTints.length)];
                         if (!keep || nearBridgeBy(rz, 72) || nearViaduct(rz, 80)) continue;
-                        if (boats.some(b => b.side === side && Math.abs(b.z - rz) < 14)) continue;
+                        if (boats.some(b => b.side === side && Math.abs(b.z - rz) < CANOE_LENGTH * 0.5 + 10)) continue;
                         const pt = profile.getPoint(rz);
                         addInst('reeds', 'reedClump', pt.x + side * off * pt.right.x, -0.6, pt.z + side * off * pt.right.z,
                             w, h, w, tint, 0, yaw, 0, false);
@@ -3594,7 +3706,7 @@
             }
 
             const minZ = -920;
-            const maxZ = (this.activeRaceDistance || 4200) + 420;
+            const maxZ = (this.activeRaceDistance || COURSE_DEFAULT_LENGTH) + 420;
             const spanZ = maxZ - minZ;
             const dummy = this._trafficDummy || (this._trafficDummy = new THREE.Object3D());
 
