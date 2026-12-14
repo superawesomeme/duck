@@ -312,6 +312,59 @@ try {
     assert(theme.themeAfter === theme.weatherBase, 'Forced theme rebuild leaked GPU memory: ' + theme.weatherBase + ' -> ' + theme.themeAfter);
     assert(theme.sceneryAfter > 0 && theme.chunksCulled, 'Scenery missing or not frustum-culled after theme rebuild');
 
+    // ---- Every registered theme: builds on a frozen camera, renders under every weather, and switching away frees everything ----
+    const allThemes = await page.evaluate(`(async () => {
+        const out = { themes: [], errors: [] };
+        const mem = () => renderer.info.memory.geometries + '/' + renderer.info.memory.textures;
+        const frames = async (n) => { for (let i = 0; i < n; i++) { AtmosphereEngine.update(0.7, i, camera); renderer.render(scene, camera); } };
+        const realUpdateCamera = window.updateCamera;
+        const origId = ThemeManager.active.id;
+        window.updateCamera = () => {};
+        camera.position.set(0, 40, 100); camera.lookAt(0, 4, 500); camera.updateMatrixWorld();
+        const onErr = (e) => out.errors.push(String(e.message || e));
+        window.addEventListener('error', onErr);
+        const measure = async () => {
+            await ThemeManager.setTheme(ThemeManager.active.id, { force: true });
+            updateTrackForCurrentRace();
+            await frames(2);
+            for (const id of ['sunset', 'stormy', 'midnight', 'sunny']) { AtmosphereEngine.setPreset(id, { immediate: true }); await frames(2); }
+            return mem();
+        };
+        await ThemeManager.setTheme(origId, { force: true });
+        out.origBase = await measure();
+        for (const entry of THEME_REGISTRY) {
+            const rec = { id: entry.id };
+            await ThemeManager.setTheme(entry.id);
+            rec.active = ThemeManager.active.id;
+            rec.base = await measure();
+            for (let c = 0; c < 3; c++) { await ThemeManager.setTheme(entry.id, { force: true }); updateTrackForCurrentRace(); await frames(2); }
+            rec.after = mem();
+            rec.scenery = RiverWorld.sceneryGroup.children.length;
+            rec.culled = RiverWorld.sceneryGroup.children.every(m => m.frustumCulled && m.geometry.boundingSphere);
+            rec.bridges = RiverWorld.getBridgePositions().length;
+            let lights = 0; scene.traverse(o => { if (o.isPointLight || o.isSpotLight) lights++; });
+            rec.lights = lights;
+            out.themes.push(rec);
+        }
+        await ThemeManager.setTheme(origId, { force: true });
+        out.origAfter = await measure();
+        out.finalActive = ThemeManager.active.id;
+        window.removeEventListener('error', onErr);
+        window.updateCamera = realUpdateCamera;
+        return out;
+    })()`);
+    console.log(JSON.stringify(allThemes));
+    assert(allThemes.errors.length === 0, 'Theme cycling raised errors: ' + allThemes.errors.join(' | '));
+    assert(allThemes.themes.length >= 3, 'Expected at least village, egypt and tokyo in THEME_REGISTRY');
+    for (const t of allThemes.themes) {
+        assert(t.active === t.id, 'Theme ' + t.id + ' did not activate (got ' + t.active + ')');
+        assert(t.scenery > 0 && t.culled, 'Theme ' + t.id + ' built no frustum-culled scenery');
+        assert(t.bridges === 3, 'Theme ' + t.id + ' should expose 3 bridges, got ' + t.bridges);
+        assert(t.lights === 0, 'Theme ' + t.id + ' added Point/Spot lights');
+        assert(t.after === t.base, 'Theme ' + t.id + ' leaked GPU memory across forced rebuilds: ' + t.base + ' -> ' + t.after);
+    }
+    assert(allThemes.origAfter === allThemes.origBase, 'Cycling every theme and returning to ' + allThemes.finalActive + ' leaked GPU memory: ' + allThemes.origBase + ' -> ' + allThemes.origAfter);
+
     // ---- Live weather switching: every preset, every ordered transition, rebuilds under each weather ----
     const sweep = await page.evaluate(`(async () => {
         const IDS = ${JSON.stringify(WEATHER_IDS)};
