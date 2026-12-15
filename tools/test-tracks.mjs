@@ -355,7 +355,7 @@ try {
     })()`);
     console.log(JSON.stringify(allThemes));
     assert(allThemes.errors.length === 0, 'Theme cycling raised errors: ' + allThemes.errors.join(' | '));
-    assert(allThemes.themes.length >= 3, 'Expected at least village, egypt and tokyo in THEME_REGISTRY');
+    assert(allThemes.themes.length === theme.registryIds.length && allThemes.themes.some(t => t.id === 'village'), 'Expected every THEME_REGISTRY entry (incl. village) to be cycled');
     for (const t of allThemes.themes) {
         assert(t.active === t.id, 'Theme ' + t.id + ' did not activate (got ' + t.active + ')');
         assert(t.scenery > 0 && t.culled, 'Theme ' + t.id + ' built no frustum-culled scenery');

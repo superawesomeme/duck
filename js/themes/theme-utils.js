@@ -220,7 +220,7 @@
 
 
     // ======================================================================================
-    // Scenery kit (shared by the Egyptian and Tokyo themes; the village theme keeps its own earlier copies)
+    // Scenery kit for new themes (the village theme keeps its own earlier copies)
     //   SceneryBatcher     collect (geoKey, matKey, transform, tint) -> chunked InstancedMeshes with per-chunk bounding spheres
     //   applyWindSway      vertex-shader sway (strength = shared uWind uniform) with a caller-supplied weight expression
     //   buildBankGeometry  vertex-coloured terrain ribbons (both banks) from a cross-section along the river centre line
