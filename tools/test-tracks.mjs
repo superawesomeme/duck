@@ -3,6 +3,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { installCdnShim, collectConsole, WEATHER_IDS, WEATHER_SNAPSHOT_FN } from './weather-probe.mjs';
+import { CHROME_GL_FLAGS } from './chrome-gl.mjs';
 
 const CHROME_PATH = '/usr/bin/google-chrome';
 const DEBUG_PORT = 9233;
@@ -126,7 +127,7 @@ console.log('River track test server ready');
 const chrome = spawn(CHROME_PATH, [
     '--headless=new', '--no-sandbox', '--window-size=1280,720',
     '--disable-extensions', '--disable-background-networking',
-    '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    ...CHROME_GL_FLAGS,   // projector needs WebGL; see tools/chrome-gl.mjs
     `--remote-debugging-port=${DEBUG_PORT}`, '--user-data-dir=/tmp/quacky-track-test', 'about:blank'
 ], { stdio: 'ignore' });
 

@@ -3,6 +3,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { installCdnShim, collectConsole } from './weather-probe.mjs';
+import { CHROME_GL_FLAGS } from './chrome-gl.mjs';
 
 const CHROME_PATH = '/usr/bin/google-chrome';
 const DEBUG_PORT = 9228;
@@ -139,7 +140,7 @@ async function runOtherSettingsTest() {
         `--remote-debugging-port=${DEBUG_PORT}`,
         '--no-first-run',
         '--no-default-browser-check',
-        '--disable-gpu',
+        ...CHROME_GL_FLAGS,   // projector needs WebGL; see tools/chrome-gl.mjs
         'about:blank'
     ], { stdio: 'ignore' });
 
