@@ -956,7 +956,7 @@
     // ======================================================================================
     // Shared shading patch: world-space colour variation + wind sway / boat bob (vertex shader)
     //   variation : 0 = off, else amplitude of the luminance/hue patchwork (0.2 ≈ ±10 %)
-    //   sway      : 0 none | 1 tree crown | 2 reeds (tips) | 3 boat bob/roll | 4 willow fronds
+    //   sway      : 0 none | 1 tree crown | 2 reeds (tips) | 3 boat bob/roll
     // `wind` = { uWindTime:{value}, uWind:{value} } shared by every patched material (written once per frame).
     // Costs: 2 value-noise octaves per fragment (variation) and a handful of sin() per vertex (sway).
     // ======================================================================================
@@ -980,9 +980,8 @@
                     transformed.y += vvBob + transformed.x * vvRoll;`;
             } else if (swayMode > 0) {
                 const weight = swayMode === 1 ? 'clamp(0.1 + position.y * 0.7, 0.0, 1.0)'
-                    : swayMode === 2 ? 'clamp(position.y, 0.0, 1.0) * clamp(position.y, 0.0, 1.0)'
-                        : 'clamp(length(position.xz) * 1.8, 0.0, 1.0) * (0.55 + 0.45 * clamp((0.8 - position.y) / 0.7, 0.0, 1.0))'; // willow: trunk stays put, hanging fronds swing most
-                const gain = swayMode === 1 ? '1.0' : swayMode === 2 ? '2.0' : '1.6';
+                    : 'clamp(position.y, 0.0, 1.0) * clamp(position.y, 0.0, 1.0)';
+                const gain = swayMode === 1 ? '1.0' : '2.0';
                 swayCode = `
                     #ifdef USE_INSTANCING
                     float vvSc = max(0.001, length(instanceMatrix[1].xyz));
@@ -1188,139 +1187,6 @@
                 head.translate(Math.sin(ang) * 0.05, 0, Math.cos(ang) * 0.05);
                 parts.push(normalizeForMerge(head, () => [0.30, 0.17, 0.08]));
             }
-        }
-        return mergeParts(parts);
-    }
-
-    // Weeping willow (Salix x sepulcralis). Unit height ~0.95; instance scale sets metres.
-    //  - leaning, tapered, fluted trunk that forks into 3 arching limbs (bark: ridged, dark furrows / lighter ridges)
-    //  - broad overarching crown of overlapping, flattened leaf lobes (organic multi-lobe dome, not one blob)
-    //  - ~64 hanging curtain fronds: tapered ribbons that leave the crown rim, arc outwards then fall almost to the
-    //    ground, each with its own length / sway-phase-friendly offset. Tips are pointed and lighter.
-    // Vertex colours only (shared 'willow' material); sway mode 4 weights by distance from the trunk axis and drop.
-    function createWeepingWillowGeometry() {
-        const rng = createSeededRandom(31337);
-        const parts = [];
-        const LEAN = 0.05;   // trunk top leans towards +x
-
-        // ---- bark helpers -------------------------------------------------------------
-        const barkColour = (a, y) => {
-            // a: angle round the trunk; ridges (cos) lighter, furrows darker; slightly paler towards the top
-            const ridge = 0.5 + 0.5 * Math.cos(a * 7.0 + y * 6.0);
-            const k = 0.55 + 0.45 * ridge;
-            const lift = 0.9 + 0.2 * THREE.MathUtils.clamp(y / 0.5, 0, 1);
-            return [0.30 * k * lift, 0.20 * k * lift, 0.11 * k * lift];
-        };
-
-        // Lathe-style fluted trunk: radius tapers 0.060 -> 0.030, root flare at the base, fluted by angle noise.
-        const trunkSegs = 7, trunkSides = 9;
-        const tPos = [], tIdx = [];
-        const trunkTop = 0.56;
-        for (let s = 0; s <= trunkSegs; s++) {
-            const t = s / trunkSegs;
-            const y = t * trunkTop;
-            const flare = 1.0 + 0.6 * Math.pow(1 - t, 4);
-            const r0 = (0.072 - 0.034 * t) * flare;
-            const cx = LEAN * t * t;
-            for (let k = 0; k < trunkSides; k++) {
-                const a = (k / trunkSides) * Math.PI * 2;
-                const fl = 1.0 + 0.16 * Math.cos(a * 3 + t * 5.0) + 0.08 * Math.cos(a * 5 + 1.7);
-                tPos.push(cx + Math.cos(a) * r0 * fl, y, Math.sin(a) * r0 * fl);
-            }
-        }
-        for (let s = 0; s < trunkSegs; s++) {
-            for (let k = 0; k < trunkSides; k++) {
-                const a = s * trunkSides + k, b = s * trunkSides + (k + 1) % trunkSides;
-                const c = a + trunkSides, d = b + trunkSides;
-                tIdx.push(a, c, b, b, c, d);
-            }
-        }
-        const trunk = new THREE.BufferGeometry();
-        trunk.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
-        trunk.setIndex(tIdx);
-        trunk.computeVertexNormals();
-        parts.push(normalizeForMerge(trunk, (x, y, z) => barkColour(Math.atan2(z, x - LEAN * Math.pow(y / trunkTop, 2)), y)));
-
-        // Three limbs arching out from the fork into the crown (tapered, bent cylinders)
-        const limbAngles = [0.4, 2.55, 4.5];
-        for (let i = 0; i < limbAngles.length; i++) {
-            const a = limbAngles[i] + (rng() - 0.5) * 0.4;
-            const limb = new THREE.CylinderGeometry(0.014, 0.030, 0.32, 6, 3);
-            limb.translate(0, 0.16, 0);
-            // bend outwards: rotate about z so the limb leans, then spin round the trunk
-            limb.rotateZ(-0.62);
-            limb.rotateY(a);
-            limb.translate(LEAN, trunkTop - 0.04, 0);
-            parts.push(normalizeForMerge(limb, (x, y, z) => barkColour(Math.atan2(z, x), y * 0.8)));
-        }
-
-        // ---- crown: broad domed mass of overlapping leaf lobes (centre, inner ring, drooping outer ring) -----
-        const lobeCols = [[0.17, 0.38, 0.12], [0.21, 0.43, 0.14], [0.15, 0.34, 0.12], [0.24, 0.46, 0.15]];
-        const lobes = [[0.0, 0.0, 0.86, 0.30], [0.9, 0.12, 0.93, 0.20], [3.9, 0.14, 0.92, 0.20]];
-        for (let i = 0; i < 8; i++) lobes.push([i * Math.PI / 4 + 0.2 + (rng() - 0.5) * 0.3, 0.27 + rng() * 0.04, 0.76 + rng() * 0.05, 0.22 + rng() * 0.03]);
-        for (let i = 0; i < 9; i++) lobes.push([i * Math.PI * 2 / 9 + 0.5 + (rng() - 0.5) * 0.3, 0.43 + rng() * 0.05, 0.63 + rng() * 0.05, 0.15 + rng() * 0.03]);
-        for (let i = 0; i < lobes.length; i++) {
-            const [ang, rad, ly, size] = lobes[i];
-            const g = new THREE.IcosahedronGeometry(size, 1);
-            // organic irregularity: jitter vertices radially (shared verts by position hash so no cracks)
-            const pa = g.attributes.position;
-            const seen = new Map();
-            for (let v = 0; v < pa.count; v++) {
-                const key = pa.getX(v).toFixed(4) + '|' + pa.getY(v).toFixed(4) + '|' + pa.getZ(v).toFixed(4);
-                let j = seen.get(key);
-                if (j === undefined) { j = 0.84 + rng() * 0.30; seen.set(key, j); }
-                pa.setXYZ(v, pa.getX(v) * j, pa.getY(v) * j, pa.getZ(v) * j);
-            }
-            g.scale(1.0, 0.78, 1.0);
-            g.translate(Math.cos(ang) * rad + LEAN, ly, Math.sin(ang) * rad);
-            const base = lobeCols[i % lobeCols.length];
-            const ly0 = ly;
-            parts.push(normalizeForMerge(g, (_x, y) => {
-                const t = THREE.MathUtils.clamp((y - (ly0 - size * 0.7)) / (size * 1.4), 0, 1);
-                const sh = 0.62 + 0.55 * t;     // shaded under each lobe, sunlit on top
-                return [base[0] * sh, base[1] * sh, base[2] * sh];
-            }));
-        }
-
-        // ---- hanging fronds: thin tapered ribbons from under the crown rim, falling in staggered curtains ----
-        // They start OUTSIDE the trunk (r >= ~0.3) so a clear "room" with the trunk visible is left beneath the tree.
-        const fronds = 88, segs = 7;
-        for (let f = 0; f < fronds; f++) {
-            const a = (f / fronds) * Math.PI * 2 + (rng() - 0.5) * 0.10;
-            const layer = f % 3;                                      // 0 outer, 1 middle, 2 inner curtain
-            const startR = 0.46 - layer * 0.07 + (rng() - 0.5) * 0.04;
-            const startY = 0.68 - layer * 0.04 + rng() * 0.04;
-            const bottom = 0.07 + rng() * 0.20 + layer * 0.05;       // ragged hem, 0.07..0.32
-            const len = startY - bottom;
-            const reach = 0.04 + rng() * 0.06;                        // slight outward flare as it falls
-            const wob = (rng() - 0.5) * 0.045;
-            const w0 = 0.020 + rng() * 0.010;                         // half-width at the top (thin)
-            const ca = Math.cos(a), sa = Math.sin(a);
-            const tx = -sa, tz = ca;
-            const pp = [], idx = [];
-            for (let s = 0; s <= segs; s++) {
-                const t = s / segs;
-                const r = startR + reach * Math.sin(t * Math.PI * 0.6);
-                const y = startY - len * (1.0 - Math.pow(1.0 - t, 1.5));
-                const hw = Math.max(0.003, w0 * (1.0 - 0.85 * Math.pow(t, 1.3)));
-                const sway = Math.sin(t * 5.0 + f * 1.3) * wob * t;
-                const cx = ca * r + tx * sway + LEAN, cz = sa * r + tz * sway;
-                pp.push(cx - tx * hw, y, cz - tz * hw, cx + tx * hw, y, cz + tz * hw);
-            }
-            for (let s = 0; s < segs; s++) {
-                const i0 = s * 2;
-                idx.push(i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2);
-            }
-            const g = new THREE.BufferGeometry();
-            g.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
-            g.setIndex(idx);
-            g.computeVertexNormals();
-            // deep green at the crown, fresh spring green towards the tips; inner curtains are darker
-            const yTop = startY, yDrop = len, shade = 1.0 - layer * 0.14;
-            parts.push(normalizeForMerge(g, (_x, y) => {
-                const m = Math.pow(THREE.MathUtils.clamp((yTop - y) / yDrop, 0, 1), 1.2);
-                return [(0.17 + m * 0.20) * shade, (0.38 + m * 0.20) * shade, (0.12 + m * 0.07) * shade];
-            }));
         }
         return mergeParts(parts);
     }
@@ -1843,7 +1709,6 @@
             // Distant hills: same look as foliage but never sways (huge instances)
             M.hillFoliage = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.01, flatShading: true, envMapIntensity: 0.2 });
             M.reeds = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.78, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.2 });
-            M.willow = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85, metalness: 0.0, side: THREE.DoubleSide, envMapIntensity: 0.22 });
             M.rowboat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.62, metalness: 0.04, side: THREE.DoubleSide, envMapIntensity: 0.45 });
             M.castIron = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0.55, envMapIntensity: 0.95 });
 
@@ -1865,7 +1730,6 @@
             applyVillageShading(M.foliageLush, W, 0.26, 1);
             applyVillageShading(M.hillFoliage, W, 0.14, 0);
             applyVillageShading(M.reeds, W, 0.20, 2);
-            applyVillageShading(M.willow, W, 0.22, 4);
             applyVillageShading(M.rowboat, W, 0, 3);
 
             // Night glow registry: emissiveIntensity = base + glow * weatherState.emissiveMultiplier
@@ -2401,7 +2265,6 @@
                         dryStoneWall: createDryStoneWallGeometry(),
                         rowingBoat: createCanoeGeometry(),
                         reedClump: createReedClumpGeometry(),
-                        weepingWillow: createWeepingWillowGeometry(),
                         streetLight: this.streetAssets.streetLight,
                         streetLightLens: this.streetAssets.streetLightLens,
                         trafficLight: this.streetAssets.trafficLight,
@@ -2453,7 +2316,6 @@
                         lampGlow: this.materials.lampGlow,
                         hillFoliage: this.materials.hillFoliage,
                         reeds: this.materials.reeds,
-                        willow: this.materials.willow,
                         rowboat: this.materials.rowboat,
                         castIron: this.materials.castIron
                     }
@@ -3579,21 +3441,29 @@
                     }
                 }
 
-                // Weeping willows on the verge, canopies drooping over the towpath
-                const willowTints = [0xffffff, 0xe9f2cf, 0xf6f0c8];
+                // Broadleaf trees on the verge (flared trunk + multi-lobe crown, the occasional conifer), ~22-34 m tall
+                const vergeCrowns = [0x56b242, 0x4fa63c, 0x62bd46, 0x5aa83f];
                 for (let z = -520; z <= raceDistance + 400; z += 150) {
                     for (const side of [-1, 1]) {
                         const keep = decoRng() > 0.45;
-                        const wz = z + decoRng() * 90;
+                        const tz = z + decoRng() * 90;
                         const off = 89.0 + decoRng() * 7.0;
-                        const sc = 26.0 + decoRng() * 10.0;
+                        const sc = 11.0 + decoRng() * 5.0;
                         const yaw = decoRng() * 6.28;
-                        const tint = willowTints[Math.floor(decoRng() * willowTints.length)];
-                        if (!keep || nearBridgeBy(wz, 110) || nearViaduct(wz, 90)) continue;
-                        const pt = profile.getPoint(wz);
-                        const wx = pt.x + side * off * pt.right.x, wzw = pt.z + side * off * pt.right.z;
-                        if (this.benchTransforms.some(bn => Math.hypot(bn.x - wx, bn.z - wzw) < 36)) continue;
-                        addInst('willow', 'weepingWillow', wx, 7.2, wzw, sc, sc, sc, tint, 0, yaw, 0, false);
+                        const crown = vergeCrowns[Math.floor(decoRng() * vergeCrowns.length)];
+                        const conifer = decoRng() < 0.2;
+                        if (!keep || nearBridgeBy(tz, 110) || nearViaduct(tz, 90)) continue;
+                        const pt = profile.getPoint(tz);
+                        const tx = pt.x + side * off * pt.right.x, tzw = pt.z + side * off * pt.right.z;
+                        if (this.benchTransforms.some(bn => Math.hypot(bn.x - tx, bn.z - tzw) < 36)) continue;
+                        const gy = 7.0;
+                        if (conifer) {
+                            addInst('woodTrim', 'trunkFlared', tx, gy + sc * 0.35, tzw, sc * 0.24, sc * 0.72, sc * 0.24, 0x6b472b, 0, yaw, 0, false);
+                            addInst('foliageLush', 'teardropConifer', tx, gy + sc * 0.70, tzw, sc * 1.18, sc * 1.28, sc * 1.18, 0x7fb83a, 0, yaw, 0, false);
+                        } else {
+                            addInst('woodTrim', 'trunkFlared', tx, gy + sc * 0.45, tzw, sc * 0.28, sc * 0.95, sc * 0.28, 0x6f4b2f, 0, yaw, 0, false);
+                            addInst('foliageLush', 'multiCrown', tx, gy + sc * 1.15, tzw, sc * 1.45, sc * 1.38, sc * 1.45, crown, 0, yaw, 0, false);
+                        }
                     }
                 }
             }

@@ -136,9 +136,7 @@ const BROADCAST_CHANNEL_NAME = 'quacky_race_channel';
 // interface contract), have it call ThemeManager.register(...), then add ONE entry below.
 // `factory` is the global the script defines; `script` is loaded by the projector on demand.
 const THEME_REGISTRY = [
-    { id: 'village', label: 'British Village', script: 'js/themes/village-theme.js', factory: 'VillageTheme' },
-    { id: 'egypt', label: 'Ancient Egypt', script: 'js/themes/egypt-theme.js', factory: 'EgyptTheme' },
-    { id: 'tokyo', label: 'Tokyo', script: 'js/themes/tokyo-theme.js', factory: 'TokyoTheme' }
+    { id: 'village', label: 'British Village', script: 'js/themes/village-theme.js', factory: 'VillageTheme' }
 ];
 const DEFAULT_THEME_ID = THEME_REGISTRY[0].id;
 
