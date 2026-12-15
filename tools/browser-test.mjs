@@ -3,6 +3,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { installCdnShim, WEATHER_IDS, WEATHER_SNAPSHOT_FN } from './weather-probe.mjs';
+import { CHROME_GL_FLAGS } from './chrome-gl.mjs';
 
 const CHROME_PATH = '/usr/bin/google-chrome';
 const DEBUG_PORT = 9222;
@@ -128,7 +129,7 @@ async function runBrowserTests() {
         `--remote-debugging-port=${DEBUG_PORT}`,
         '--no-first-run', '--no-default-browser-check',
         '--disable-background-networking', '--disable-extensions',
-        '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+        ...CHROME_GL_FLAGS,   // projector needs WebGL; see tools/chrome-gl.mjs
         '--user-data-dir=/tmp/quacky-browser-test',
         'about:blank'
     ], { stdio: 'ignore' });

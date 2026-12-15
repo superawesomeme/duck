@@ -108,6 +108,8 @@ Run the matching scripts from `tools/` after changes (Node scripts; run from rep
 | Track rendering (`tracks.js`, `river-world.js`, `js/atmosphere-engine.js`, `js/themes/*`, track/scenery rebuild, camera) | `node tools/test-tracks.mjs` and `node tools/browser-test.mjs` |
 | Anything broad, perf work, or before declaring done | all of the above; `tools/test-suite.html` can be opened in the browser for in-page checks |
 
+The four projector tests take their Chrome WebGL flags from `tools/chrome-gl.mjs`: the GPU via ANGLE/Vulkan when available, else SwiftShader (override with `QUACKY_TEST_GL=vulkan|gl|swiftshader`). SwiftShader renders the projector at <1 fps, so tests that wait on the real render loop (weather blends, races) time out on it; never use `--disable-gpu` for a page that loads `index.html` (no WebGL context, so `script.js` dies at startup).
+
 Report failures verbatim; never skip, weaken, or delete a test to get green. If a test can't run (no browser/network for the CDN importmap), say so explicitly rather than claiming success.
 
 ## Conventions
