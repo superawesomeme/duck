@@ -414,7 +414,7 @@
             if (camera.view && camera.view.enabled) {
                 rc.setViewOffset(
                     camera.view.fullWidth, camera.view.fullHeight,
-                    camera.view.offsetX, camera.view.offsetY,
+                    -camera.view.offsetX, camera.view.offsetY,
                     camera.view.width, camera.view.height
                 );
             } else if (rc.view && rc.view.enabled) {
@@ -463,7 +463,6 @@
 
             const renderer = this.renderer;
             const prevTarget = renderer.getRenderTarget();
-            const prevToneMapping = renderer.toneMapping;
             const prevShadowAuto = renderer.shadowMap.autoUpdate;
             const prevChannelVis = this.channelGroup.visible;
             const prevTroutVis = this.troutGroup.visible;
@@ -475,7 +474,6 @@
                 if (this.waterFX) this.waterFX.group.visible = false;
 
                 renderer.shadowMap.autoUpdate = false;
-                renderer.toneMapping = THREE.NoToneMapping;
                 renderer.setRenderTarget(this.reflectionRT);
                 renderer.clear();
                 renderer.render(this.scene, rc);
@@ -484,7 +482,6 @@
                 this.channelGroup.visible = prevChannelVis;
                 this.troutGroup.visible = prevTroutVis;
                 if (this.waterFX) this.waterFX.group.visible = prevFxVis;
-                renderer.toneMapping = prevToneMapping;
                 renderer.shadowMap.autoUpdate = prevShadowAuto;
                 renderer.setRenderTarget(prevTarget);
             }
@@ -915,18 +912,22 @@
                         skyRefl = mix(skyRefl, vec3(0.28, 0.58, 0.32) * uLightLevel, bankReflMask * 0.30);
 
                         // Blend live half-res planar reflection (bridges, ducks, banks, sky)
+                        float reflWeight = 0.0;
                         if (uReflectionStrength > 0.01) {
                             vec4 reflClip = uReflectionMatrix * vec4(vWorldPos.x, 0.0, vWorldPos.z, 1.0);
                             vec2 reflUv = reflClip.xy / max(reflClip.w, 0.0001) * 0.5 + 0.5;
-                            vec2 reflDistort = N.xz * (0.045 + 0.025 * uChop);
+                            vec2 reflDistort = N.xz * (0.016 + 0.010 * uChop);
                             vec2 distortedUv = reflUv + reflDistort;
                             float border = min(min(distortedUv.x, distortedUv.y), min(1.0 - distortedUv.x, 1.0 - distortedUv.y));
                             float reflEdge = smoothstep(0.0, 0.05, border) * step(0.0, reflClip.w);
+                            reflWeight = reflEdge * uReflectionStrength;
                             vec3 planarRefl = texture2D(uReflectionMap, clamp(distortedUv, 0.002, 0.998)).rgb;
-                            skyRefl = mix(skyRefl, planarRefl, reflEdge * uReflectionStrength * 0.88);
+                            skyRefl = mix(skyRefl, planarRefl, reflWeight * 0.94);
                         }
 
-                        vec3 baseCol = mix(bodyCol, skyRefl, clamp(fresnel * 0.86, 0.06, 0.90));
+                        float planarFresnel = clamp((0.32 + 0.68 * pow(1.0 - NdotV, 2.0)) * uReflectivity, 0.0, 0.94);
+                        float reflBlend = mix(clamp(fresnel * 0.86, 0.06, 0.90), planarFresnel, reflWeight);
+                        vec3 baseCol = mix(bodyCol, skyRefl, reflBlend);
 
                         // Stylized scaled-up Voronoi cellular water surface shimmer + Porto Miao sunlit crest sheen
                         float surfaceCell = texture2D(uCausticMap, vWorldPos.xz * 0.0074 + nMix.xy * 0.055 + vec2(0.004, -0.024) * uTime).r * 0.20;
@@ -973,7 +974,8 @@
                         // More transparent water body so riverbed caustics, pebbles, weeds & trout shine clearly below
                         float bodyAlpha = mix(0.24, 0.46, depthT);
                         float specBoost = clamp((broadSpec + sharpSpec) * 0.32 * uSpecular, 0.0, 0.32);
-                        float alpha = clamp(mix(bodyAlpha, 0.84, fresnel * 0.72) + foam * 0.52 + (bankLines * 0.18 + obstLines * 0.22 + obstFoam * 0.5 + dynFoam * 0.35) + surfaceCell * 0.14 + specBoost, 0.24, 0.93);
+                        float alphaRefl = max(fresnel * 0.72, planarFresnel * reflWeight * 0.62);
+                        float alpha = clamp(mix(bodyAlpha, 0.88, alphaRefl) + foam * 0.52 + (bankLines * 0.18 + obstLines * 0.22 + obstFoam * 0.5 + dynFoam * 0.35) + surfaceCell * 0.14 + specBoost, 0.28, 0.94);
 
                         gl_FragColor = vec4(baseCol, alpha);
                         #include <tonemapping_fragment>
