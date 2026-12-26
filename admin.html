@@ -155,10 +155,12 @@
         <section id="tab-races" class="tab-pane">
             <div class="card">
                 <div class="card-header roster-header">
-                    <h2>CURRENT RACE ROSTERS</h2>
+                    <h2>CURRENT RACE ROSTER</h2>
                     <div class="roster-header-actions">
-                        <button type="button" id="import-event-btn" class="btn btn-secondary btn-sm">IMPORT EVENT</button>
-                        <input type="file" id="import-event-input" accept=".json,.csv" style="display: none;">
+                        <button type="button" id="import-roster-btn" class="btn btn-secondary btn-sm">IMPORT</button>
+                        <button type="button" id="export-roster-btn" class="btn btn-secondary btn-sm">EXPORT</button>
+                        <button type="button" id="reset-rosters-btn" class="btn btn-danger btn-sm">RESET</button>
+                        <input type="file" id="import-roster-input" accept=".json" style="display: none;">
                     </div>
                 </div>
                 <div id="roster-list" class="roster-list">
@@ -168,7 +170,7 @@
 
             <div class="card create-race-card">
                 <div class="card-header">
-                    <h2>CREATE CUSTOM RACE EVENT</h2>
+                    <h2>CREATE CUSTOM RACE</h2>
                 </div>
                 <form id="create-race-form">
                     <div class="form-group full-width">
@@ -181,13 +183,9 @@
                     </div>
 
                     <div class="form-actions">
-                        <button type="submit" class="btn btn-primary" id="save-race-btn">SAVE EVENT</button>
+                        <button type="submit" class="btn btn-primary" id="save-race-btn">ADD TO ROSTER</button>
                     </div>
                 </form>
-
-                <div class="reset-rosters-bar">
-                    <button id="reset-rosters-btn" class="btn-link">Reset all race rosters to defaults</button>
-                </div>
             </div>
         </section>
 

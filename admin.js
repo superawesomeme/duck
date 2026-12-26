@@ -687,10 +687,6 @@
                     return `<li><span style="display:inline-block;width:12px;height:12px;background:${col.hex};border-radius:2px;vertical-align:middle;margin-right:6px;"></span>#${i + 1} ${escapeHtml(name)}</li>`;
                 }).join('');
 
-                const exportBtnHtml = isCustom
-                    ? `<button type="button" class="btn-export-race" data-idx="${idx}">EXPORT EVENT</button>`
-                    : '';
-
                 card.innerHTML = `
                     <div class="roster-card-header">
                         <div class="roster-header-left">
@@ -708,7 +704,6 @@
                     </ul>
                     <div class="roster-actions">
                         <button type="button" class="btn-edit-race" data-idx="${idx}">EDIT</button>
-                        ${exportBtnHtml}
                         <button type="button" class="btn-delete-race" data-idx="${idx}" ${canDelete ? '' : 'disabled title="At least one race is required"'}>DELETE</button>
                     </div>
                 `;
@@ -784,25 +779,6 @@
                     reorderRace(idx, idx - 1);
                 } else if (btn.classList.contains('btn-move-down')) {
                     reorderRace(idx, idx + 1);
-                } else if (btn.classList.contains('btn-export-race')) {
-                    const targetRace = storedRaces[idx];
-                    const exportObj = {
-                        version: "1.0",
-                        id: targetRace.id,
-                        name: targetRace.name,
-                        trackCurve: targetRace.trackCurve || 'picket_piece',
-                        racers: targetRace.racers || targetRace.ducks || []
-                    };
-                    const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: 'application/json' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    const safeName = (targetRace.name || 'race').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-                    a.download = `quacky-event-${safeName}.json`;
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
                 } else if (btn.classList.contains('btn-delete-race')) {
                     if (storedRaces.length <= 1) return;
                     const targetRace = storedRaces[idx];
@@ -899,17 +875,47 @@
             });
         }
 
-        // Import Event handler
-        const importEventBtn = document.getElementById('import-event-btn');
-        const importEventInput = document.getElementById('import-event-input');
+        // Export full roster handler
+        const exportRosterBtn = document.getElementById('export-roster-btn');
+        if (exportRosterBtn) {
+            exportRosterBtn.addEventListener('click', () => {
+                const exportObj = {
+                    version: '2.0',
+                    exportedAt: new Date().toISOString(),
+                    races: storedRaces.map(r => {
+                        const out = {
+                            id: r.id,
+                            name: r.name,
+                            trackCurve: r.trackCurve || 'picket_piece',
+                            racers: Array.isArray(r.racers) ? [...r.racers] : (Array.isArray(r.ducks) ? [...r.ducks] : [])
+                        };
+                        if (r.sceneryMap) out.sceneryMap = r.sceneryMap;
+                        return out;
+                    })
+                };
+                const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `quacky-race-roster-${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            });
+        }
 
-        if (importEventBtn && importEventInput) {
-            importEventBtn.addEventListener('click', () => {
-                importEventInput.value = '';
-                importEventInput.click();
+        // Import full roster handler (overrides current roster)
+        const importRosterBtn = document.getElementById('import-roster-btn');
+        const importRosterInput = document.getElementById('import-roster-input');
+
+        if (importRosterBtn && importRosterInput) {
+            importRosterBtn.addEventListener('click', () => {
+                importRosterInput.value = '';
+                importRosterInput.click();
             });
 
-            importEventInput.addEventListener('change', (e) => {
+            importRosterInput.addEventListener('change', (e) => {
                 const file = e.target.files?.[0];
                 if (!file) return;
 
@@ -917,57 +923,46 @@
                 reader.onload = (ev) => {
                     try {
                         const rawText = String(ev.target.result || '').trim();
-                        let parsed = null;
-                        try {
-                            parsed = JSON.parse(rawText);
-                        } catch (err) {
-                            // Fallback to simple CSV parsing
-                            const lines = rawText.split(/\r?\n/).filter(l => l.trim().length > 0);
-                            if (lines.length > 0) {
-                                const parts = lines[0].split(',').map(s => s.trim().replace(/^"|"$/g, ''));
-                                if (parts.length >= 2) {
-                                    parsed = {
-                                        name: parts[0],
-                                        racers: parts.slice(1, 9)
-                                    };
-                                }
-                            }
+                        const parsed = JSON.parse(rawText);
+                        const rawList = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.races) ? parsed.races : null);
+                        if (!rawList || rawList.length === 0) {
+                            throw new Error('Roster must contain at least one race');
                         }
 
-                        if (!parsed) throw new Error('Could not parse event file');
+                        const valid = rawList.every(item =>
+                            item &&
+                            typeof (item.name || item.raceName) === 'string' &&
+                            (Array.isArray(item.racers) || Array.isArray(item.ducks))
+                        );
+                        if (!valid) {
+                            throw new Error('Invalid race entry in roster file');
+                        }
 
-                        const eventsToAdd = Array.isArray(parsed) ? parsed : [parsed];
-                        let count = 0;
-
-                        eventsToAdd.forEach((item, itemIdx) => {
-                            const name = (item.name || item.raceName || `Imported Event ${storedRaces.length + 1}`).trim();
-                            let racers = Array.isArray(item.racers) ? item.racers : (Array.isArray(item.ducks) ? item.ducks : []);
-                            racers = racers.map(r => String(r).trim()).filter(Boolean);
-
-                            while (racers.length < 8) {
-                                racers.push(`Duck ${racers.length + 1}`);
+                        const importedRaces = rawList.map((item, idx) => {
+                            const normalized = (typeof normalizeStoredRace === 'function')
+                                ? normalizeStoredRace(item, idx)
+                                : {
+                                    id: item.id || `custom_${Date.now()}_${idx}`,
+                                    name: String(item.name || item.raceName || `Race ${idx + 1}`).trim(),
+                                    trackCurve: item.trackCurve || 'picket_piece',
+                                    racers: (Array.isArray(item.racers) ? item.racers : item.ducks).slice(0, 8)
+                                };
+                            if (!item.id) {
+                                normalized.id = `custom_${Date.now()}_${idx}`;
                             }
-                            racers = racers.slice(0, 8);
-
-                            const newRace = {
-                                id: 'custom_' + Date.now() + '_' + itemIdx,
-                                name: name,
-                                trackCurve: item.trackCurve || 'picket_piece',
-                                racers: racers,
-                                ducks: racers
-                            };
-
-                            storedRaces.push(newRace);
-                            count++;
+                            return normalized;
                         });
 
-                        saveRosters();
-                        broadcastChannel.postMessage({ type: 'ROSTER_UPDATED' });
-                        renderAll();
-                        alert(`Successfully imported ${count} event${count === 1 ? '' : 's'}!`);
+                        if (confirm(`Import ${importedRaces.length} race${importedRaces.length === 1 ? '' : 's'} and replace the current roster?`)) {
+                            storedRaces = importedRaces;
+                            editingRaceIndex = null;
+                            session.currentRaceIndex = 0;
+                            syncRostersAfterChange(null);
+                            alert(`Successfully imported ${importedRaces.length} race${importedRaces.length === 1 ? '' : 's'}!`);
+                        }
                     } catch (err) {
-                        console.error('Error importing event:', err);
-                        alert('Failed to import event. Please ensure the file is valid JSON or CSV with event name and racer names.');
+                        console.error('Error importing roster:', err);
+                        alert('Failed to import roster. Please ensure the file is a valid Quacky Races roster JSON file.');
                     }
                 };
                 reader.readAsText(file);
@@ -1000,7 +995,7 @@
 
                 form.reset();
                 renderAll();
-                alert(`Race "${eventName}" saved successfully!`);
+                alert(`Race "${eventName}" added to roster!`);
             });
         }
 

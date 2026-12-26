@@ -412,36 +412,83 @@ async function runTests() {
             throw new Error(`Expected tickets sold to start at 0, got ${advanceRace.bet0}`);
         }
 
-        // TEST 9: Manage Races Import & Export Event
-        console.log('\n--- Checking Requirement 9: Manage Races Import & Export Event ---');
+        // TEST 9: Manage Races Whole-Roster Import, Export, Reset & Custom Form
+        console.log('\n--- Checking Requirement 9: Manage Races Whole-Roster Import, Export & Reset ---');
         const manageRacesTest = await page.evaluate(`
-            (() => {
+            (async () => {
+                window.confirm = () => true;
+                window.alert = () => {};
+
                 // Switch to races tab
                 document.querySelector('.nav-tab[data-tab="races"]').click();
-                const importBtn = document.getElementById('import-event-btn');
-                const importInput = document.getElementById('import-event-input');
+                const importBtn = document.getElementById('import-roster-btn');
+                const exportBtn = document.getElementById('export-roster-btn');
+                const resetBtn = document.getElementById('reset-rosters-btn');
+                const importInput = document.getElementById('import-roster-input');
+                const createHeading = document.querySelector('.create-race-card .card-header h2')?.textContent?.trim();
+                const submitBtnText = document.getElementById('save-race-btn')?.textContent?.trim();
+                const resetBarExists = !!document.querySelector('.reset-rosters-bar');
 
-                // Create a custom race to check EXPORT EVENT button
+                // Create a custom race via ADD TO ROSTER
                 document.getElementById('new-event-name').value = "Creepy Carnage GP";
                 for (let i = 0; i < 8; i++) {
                     document.getElementById('custom-racer-' + i).value = "Spooky " + (i + 1);
                 }
                 document.getElementById('create-race-form').dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
 
-                const exportButtons = document.querySelectorAll('.btn-export-race');
+                const perRaceExportCount = document.querySelectorAll('.btn-export-race').length;
+
+                // Test whole-roster JSON import overrides current roster
+                const importedPayload = {
+                    version: '2.0',
+                    races: [
+                        { id: 'special_1', name: 'Special Event One', trackCurve: 'picket_piece', racers: ['A1','A2','A3','A4','A5','A6','A7','A8'] },
+                        { id: 'special_2', name: 'Special Event Two', trackCurve: 'river_anton', racers: ['B1','B2','B3','B4','B5','B6','B7','B8'] }
+                    ]
+                };
+                const dt = new DataTransfer();
+                dt.items.add(new File([JSON.stringify(importedPayload)], 'roster.json', { type: 'application/json' }));
+                importInput.files = dt.files;
+                importInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+                await new Promise(r => setTimeout(r, 100));
+                const afterImport = JSON.parse(localStorage.getItem('quackyRaceData_v2'));
+
+                // Reset back to default 8 races
+                resetBtn.click();
+                const afterReset = JSON.parse(localStorage.getItem('quackyRaceData_v2'));
+
                 return {
                     importBtnExists: !!importBtn,
+                    exportBtnExists: !!exportBtn,
+                    resetBtnExists: !!resetBtn,
                     importInputExists: !!importInput,
-                    customExportBtnCount: exportButtons.length
+                    createHeading,
+                    submitBtnText,
+                    resetBarExists,
+                    perRaceExportCount,
+                    importedCount: afterImport?.length,
+                    importedFirst: afterImport?.[0]?.name,
+                    resetCount: document.querySelectorAll('#roster-list .roster-card').length,
+                    resetStorageCleared: afterReset === null
                 };
             })()
         `);
         console.log('Manage races result:', manageRacesTest);
-        if (!manageRacesTest.importBtnExists || !manageRacesTest.importInputExists) {
-            throw new Error('Import Event button or input missing');
+        if (!manageRacesTest.importBtnExists || !manageRacesTest.exportBtnExists || !manageRacesTest.resetBtnExists || !manageRacesTest.importInputExists) {
+            throw new Error('Roster Import, Export, Reset button or file input missing');
         }
-        if (manageRacesTest.customExportBtnCount < 1) {
-            throw new Error('Custom race should have EXPORT EVENT button');
+        if (manageRacesTest.createHeading !== 'CREATE CUSTOM RACE' || manageRacesTest.submitBtnText !== 'ADD TO ROSTER') {
+            throw new Error(`Unexpected create race labels: ${manageRacesTest.createHeading} / ${manageRacesTest.submitBtnText}`);
+        }
+        if (manageRacesTest.resetBarExists || manageRacesTest.perRaceExportCount !== 0) {
+            throw new Error('Old bottom reset bar or per-race export button still present');
+        }
+        if (manageRacesTest.importedCount !== 2 || manageRacesTest.importedFirst !== 'Special Event One') {
+            throw new Error('Whole-roster import did not replace current roster');
+        }
+        if (manageRacesTest.resetCount !== 8 || !manageRacesTest.resetStorageCleared) {
+            throw new Error('Header RESET button did not restore default 8 races');
         }
 
         // TEST 9b: Manage Races Edit, Reorder & Delete (for all races)
@@ -467,9 +514,10 @@ async function runTests() {
                 const editedName = savedAfterEdit[0]?.name;
                 const editedRacer0 = savedAfterEdit[0]?.racers?.[0];
 
-                // 2. Reorder: currentRaceIndex is 1 from TEST 8; move index 1 up to index 0
+                // 2. Reorder: move index 1 up to index 0 and back down
                 const beforeOrderSession = JSON.parse(localStorage.getItem('quackySession_v1'));
                 const activeRaceNameBefore = savedAfterEdit[beforeOrderSession.currentRaceIndex]?.name;
+                const secondRaceNameBefore = savedAfterEdit[1]?.name;
                 document.querySelector('.btn-move-up[data-idx="1"]').click();
                 const savedAfterMoveUp = JSON.parse(localStorage.getItem('quackyRaceData_v2'));
                 const afterUpSession = JSON.parse(localStorage.getItem('quackySession_v1'));
@@ -498,6 +546,7 @@ async function runTests() {
                     editedRacer0,
                     activeRaceNameBefore,
                     activeRaceNameAfterUp,
+                    secondRaceNameBefore,
                     movedUpTopName: savedAfterMoveUp[0]?.name,
                     movedBackSecondName: savedAfterMoveDown[1]?.name,
                     countBeforeDelete,
@@ -513,7 +562,7 @@ async function runTests() {
         if (rosterCrudTest.activeRaceNameBefore !== rosterCrudTest.activeRaceNameAfterUp) {
             throw new Error('Active race index did not follow reordered race');
         }
-        if (rosterCrudTest.movedUpTopName !== rosterCrudTest.activeRaceNameBefore || rosterCrudTest.movedBackSecondName !== rosterCrudTest.activeRaceNameBefore) {
+        if (rosterCrudTest.movedUpTopName !== rosterCrudTest.secondRaceNameBefore || rosterCrudTest.movedBackSecondName !== rosterCrudTest.secondRaceNameBefore) {
             throw new Error('Reorder up/down did not update race order as expected');
         }
         if (rosterCrudTest.countAfterDelete !== rosterCrudTest.countBeforeDelete - 1) {
