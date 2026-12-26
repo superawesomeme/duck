@@ -1202,7 +1202,11 @@ function checkHazardCollisions(time) {
         const hazard = activeHazards[h];
 
         if (hazard.type === 'lilypad') {
-            for (let i = 0; i < racers.length; i++) {
+            if (RiverWorld && RiverWorld.syncDuckWakes) {
+        RiverWorld.syncDuckWakes(racers);
+    }
+
+    for (let i = 0; i < racers.length; i++) {
                 const racer = racers[i];
                 if (racer.finished || hazard.hitRacers.has(racer.id)) continue;
 
@@ -1220,7 +1224,11 @@ function checkHazardCollisions(time) {
                 }
             }
         } else if (hazard.type === 'reed') {
-            for (let i = 0; i < racers.length; i++) {
+            if (RiverWorld && RiverWorld.syncDuckWakes) {
+        RiverWorld.syncDuckWakes(racers);
+    }
+
+    for (let i = 0; i < racers.length; i++) {
                 const racer = racers[i];
                 if (racer.finished || hazard.hitRacers.has(racer.id)) continue;
 
@@ -1270,7 +1278,11 @@ function checkFishCollisions(time) {
         const fy = tr.fwdY || 0;
         const fz = tr.fwdZ || 1;
 
-        for (let i = 0; i < racers.length; i++) {
+        if (RiverWorld && RiverWorld.syncDuckWakes) {
+        RiverWorld.syncDuckWakes(racers);
+    }
+
+    for (let i = 0; i < racers.length; i++) {
             const racer = racers[i];
             if (racer.finished || tr.hitRacers.has(racer.id)) continue;
             if (time - (racer.lastFishHitTime || -10) < 0.65) continue;
@@ -1764,6 +1776,8 @@ const duckShadowMat = new THREE.MeshBasicMaterial({
     depthWrite: false
 });
 
+const _duckWaterSample = { height: 0, dx: 0, dz: 0, pushX: 0, pushZ: 0 };
+
 /**
  * 3D FLOATING RACING DUCK CLASS
  */
@@ -1807,6 +1821,9 @@ class Duck {
         this.bounceSquash = 0;
         this.bouncePhase = 0;
         this.baseDuckY = 0;
+        this.waveRoll = 0;
+        this.wavePitch = 0;
+        this.waveLift = 0;
 
         this.swerveRoll = 0;
         this.swerveYaw = 0;
@@ -1937,6 +1954,9 @@ class Duck {
         this.bouncePhase = 0;
         this.paddlePhase = this.id * 1.7;
         this.bobPhase = this.id * 2.3;
+        this.waveRoll = 0;
+        this.wavePitch = 0;
+        this.waveLift = 0;
 
         this.swerveRoll = 0;
         this.swerveYaw = 0;
@@ -2021,10 +2041,17 @@ class Duck {
         this.currentHeading = 0;
 
         // Gentle buoyant floating bob and side-to-side rocking on the water
-        const bob = Math.sin(time * 2.4 + this.id * 1.4) * 0.16;
-        const rockZ = Math.sin(time * 1.9 + this.id * 1.9) * 0.028;
-        const rockX = Math.cos(time * 2.1 + this.id * 1.1) * 0.022;
-        this.kartTiltGroup.position.y = this.baseDuckY + bob;
+        let waveLift = 0, waveRoll = 0, wavePitch = 0;
+        if (RiverWorld && RiverWorld.sampleWaterSurface) {
+            RiverWorld.sampleWaterSurface(this.position.x, this.position.z, time, this.id, _duckWaterSample);
+            waveLift = THREE.MathUtils.clamp(_duckWaterSample.height * 0.85, -0.45, 0.55);
+            wavePitch = THREE.MathUtils.clamp(-_duckWaterSample.dz * 1.05, -0.18, 0.18);
+            waveRoll = THREE.MathUtils.clamp(_duckWaterSample.dx * 1.05, -0.18, 0.18);
+        }
+        const bob = Math.sin(time * 2.4 + this.id * 1.4) * 0.11;
+        const rockZ = Math.sin(time * 1.9 + this.id * 1.9) * 0.024 + waveRoll;
+        const rockX = Math.cos(time * 2.1 + this.id * 1.1) * 0.018 + wavePitch;
+        this.kartTiltGroup.position.y = this.baseDuckY + bob + waveLift;
         this.kartTiltGroup.rotation.set(rockX, 0, rockZ);
 
         if (time - this.lastIdleRippleTime >= 1.25 && RiverWorld.waterFX) {
@@ -2088,6 +2115,15 @@ class Duck {
                    + Math.cos(this.position.z * 0.006 - time * 0.32 + this.id * 2.1) * 1.8;
         const curveDrift = -ptPre.curvature * 95.0;
         this.preferredX += (curveDrift * 0.55 + Math.sin(time * 0.38 + this.id * 2.3) * 0.75) * delta;
+
+        if (RiverWorld && RiverWorld.sampleWaterSurface) {
+            RiverWorld.sampleWaterSurface(this.mesh.position.x, this.mesh.position.z, time, this.id, _duckWaterSample);
+            const wakePushLat = THREE.MathUtils.clamp(
+                _duckWaterSample.pushX * ptPre.right.x + _duckWaterSample.pushZ * ptPre.right.z,
+                -3.5, 3.5
+            );
+            this.lateralVel += wakePushLat * delta;
+        }
 
         for (let oi = 0; oi < racers.length; oi++) {
             const other = racers[oi];
@@ -2155,6 +2191,7 @@ class Duck {
             if (this.hopY < 0) {
                 if (this.hopVelY < -1.8 && RiverWorld.waterFX) {
                     RiverWorld.waterFX.spawnRipple(this.position.x, worldZ, 1.9);
+                    if (RiverWorld.addWaveImpulse) RiverWorld.addWaveImpulse(this.position.x, worldZ, 0.85);
                 }
                 this.hopY = 0;
                 this.hopVelY = (Math.abs(this.hopVelY) > 1.2) ? (-this.hopVelY * 0.32) : 0;
@@ -2174,20 +2211,32 @@ class Duck {
         const normalTilt = THREE.MathUtils.clamp(-lateralSpeed * 0.014, -0.18, 0.18);
         this.currentTilt = THREE.MathUtils.lerp(this.currentTilt, normalTilt, 1.0 - Math.exp(-4.5 * delta));
         const curveBank = THREE.MathUtils.clamp(-pt.curvature * 55.0, -0.14, 0.14);
-        this.kartTiltGroup.rotation.z = this.currentTilt + curveBank + waddleRoll + this.swerveRoll;
 
         const normalHeading = THREE.MathUtils.clamp(Math.atan2(lateralSpeed, Math.max(4.0, this.currentSpeed)) * 0.35, -0.35, 0.35);
         this.currentHeading = THREE.MathUtils.lerp(this.currentHeading, normalHeading, 1.0 - Math.exp(-4.2 * delta));
         this.kartTiltGroup.rotation.y = pt.heading + this.currentHeading + this.swerveYaw;
 
-        // Gentle buoyant wave bobbing + calm paddling pitch
-        const waveBob = Math.sin(this.bobPhase) * (0.14 + speedRatio * 0.05);
-        this.kartTiltGroup.position.y = this.baseDuckY + waveBob + this.hopY;
-        this.kartTiltGroup.rotation.x = Math.sin(this.paddlePhase * 0.75) * 0.018 - 0.02;
-
-        // Hydrodynamic trailing V-chevron wake, expanding rings & paddling droplets
         const h = pt.heading + this.currentHeading;
         const cosH = Math.cos(h), sinH = Math.sin(h);
+
+        // Couple buoyancy & pitch/roll to real river waves, other ducks' wakes, and obstacle chop
+        if (RiverWorld && RiverWorld.sampleWaterSurface) {
+            RiverWorld.sampleWaterSurface(this.position.x, worldZ, time, this.id, _duckWaterSample);
+            const slopeFwd = _duckWaterSample.dx * sinH + _duckWaterSample.dz * cosH;
+            const slopeRight = _duckWaterSample.dx * cosH - _duckWaterSample.dz * sinH;
+            const wAlpha = 1.0 - Math.exp(-7.5 * delta);
+            this.waveLift = THREE.MathUtils.lerp(this.waveLift, THREE.MathUtils.clamp(_duckWaterSample.height * 0.95, -0.55, 0.65), wAlpha);
+            this.wavePitch = THREE.MathUtils.lerp(this.wavePitch, THREE.MathUtils.clamp(-slopeFwd * 1.15, -0.22, 0.22), wAlpha);
+            this.waveRoll = THREE.MathUtils.lerp(this.waveRoll, THREE.MathUtils.clamp(slopeRight * 1.15, -0.22, 0.22), wAlpha);
+        }
+
+        // Gentle buoyant wave bobbing + calm paddling pitch
+        const waveBob = Math.sin(this.bobPhase) * (0.14 + speedRatio * 0.05);
+        this.kartTiltGroup.rotation.z = this.currentTilt + curveBank + waddleRoll + this.swerveRoll + this.waveRoll;
+        this.kartTiltGroup.position.y = this.baseDuckY + waveBob * 0.55 + this.waveLift + this.hopY;
+        this.kartTiltGroup.rotation.x = Math.sin(this.paddlePhase * 0.75) * 0.018 - 0.02 + this.wavePitch;
+
+        // Hydrodynamic trailing V-chevron wake, expanding rings & paddling droplets
         const sternZ = -4.6;
         const sternX = this.position.x + sternZ * sinH;
         const sternWorldZ = worldZ + sternZ * cosH;
@@ -2306,6 +2355,10 @@ function resetRacersToStartGrid() {
     const spacing = 13.0;
     const leftBound = -((CONFIG.racerCount - 1) * spacing) / 2;
     racers.sort((a, b) => a.id - b.id);
+    if (RiverWorld && RiverWorld.syncDuckWakes) {
+        RiverWorld.syncDuckWakes(racers);
+    }
+
     for (let i = 0; i < racers.length; i++) {
         racers[i].startX = leftBound + (i * spacing);
         racers[i].laneX = racers[i].startX;
@@ -2819,6 +2872,10 @@ function getRacerBounds() {
     let minX = Infinity, maxX = -Infinity;
     let minZ = Infinity, maxZ = -Infinity;
 
+    if (RiverWorld && RiverWorld.syncDuckWakes) {
+        RiverWorld.syncDuckWakes(racers);
+    }
+
     for (let i = 0; i < racers.length; i++) {
         const p = racers[i].mesh.position;
         if (p.x < minX) minX = p.x;
@@ -3101,6 +3158,10 @@ function animate() {
     updateFireworks();
     updateAmbientPigeons(deltaReal, time);
 
+    if (RiverWorld && RiverWorld.syncDuckWakes) {
+        RiverWorld.syncDuckWakes(racers);
+    }
+
     for (let i = 0; i < racers.length; i++) {
         const d = racers[i];
         d.update(delta, time);
@@ -3122,7 +3183,11 @@ function animate() {
     if (raceState === RACE_STATE.RACING) {
         const sepX = 11.4;
         const sepZ = 14.0;
-        for (let i = 0; i < racers.length; i++) {
+        if (RiverWorld && RiverWorld.syncDuckWakes) {
+        RiverWorld.syncDuckWakes(racers);
+    }
+
+    for (let i = 0; i < racers.length; i++) {
             for (let j = i + 1; j < racers.length; j++) {
                 const d1 = racers[i], d2 = racers[j];
                 const dx = d1.laneX - d2.laneX;
@@ -3165,7 +3230,11 @@ function animate() {
         let allFinished = true;
         let trueWinner = racers[0];
 
-        for (let i = 0; i < racers.length; i++) {
+        if (RiverWorld && RiverWorld.syncDuckWakes) {
+        RiverWorld.syncDuckWakes(racers);
+    }
+
+    for (let i = 0; i < racers.length; i++) {
             const d = racers[i];
             if (d.finished) {
                 anyFinished = true;
@@ -3322,6 +3391,9 @@ function animate() {
         updateUI(leadRacer, racers, time);
     }
 
+    if (RiverWorld && RiverWorld.renderReflections) {
+        RiverWorld.renderReflections(camera);
+    }
     renderer.render(scene, camera);
     if (window.PerfStats) window.PerfStats.frame(renderer);
 }
@@ -3332,6 +3404,7 @@ window.addEventListener('resize', () => {
     camera.fov = 46;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    if (RiverWorld && RiverWorld.resizeReflections) RiverWorld.resizeReflections(window.innerWidth, window.innerHeight);
     resizeCanvas();
 });
 

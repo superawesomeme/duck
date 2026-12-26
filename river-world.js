@@ -164,6 +164,26 @@
             this.activeProfile = null;
             this.activeRaceDistance = (typeof COURSE_LENGTH_M !== 'undefined') ? COURSE_LENGTH_M : 2100;
             this._lastBuild = null;
+
+            // Analytic wave + ripple/wake impulse field (shared CPU physics + GPU water shader)
+            this._waveTime = 0;
+            this._RIPPLE_SPEED = 16.0;
+            this._RIPPLE_MAX_AGE = 3.2;
+            this._ripples = Array.from({ length: 16 }, () => ({ x: 0, z: 0, birthTime: -999, strength: 0, active: false }));
+            this._rippleCursor = 0;
+            this._duckWakes = Array.from({ length: 8 }, () => ({ x: 0, z: 0, heading: 0, sinH: 0, cosH: 1, speed: 0, active: false }));
+
+            // Half-res planar reflection state (allocated once in init)
+            this.reflectionsEnabled = true;
+            this.reflectionRT = null;
+            this.reflectionCamera = null;
+            this._reflDir = new THREE.Vector3();
+            this._reflLook = new THREE.Vector3();
+            this._reflUp = new THREE.Vector3();
+            this._reflPlane = new THREE.Plane();
+            this._reflNormal = new THREE.Vector3();
+            this._reflClipV4 = new THREE.Vector4();
+            this._reflQ = new THREE.Vector4();
         }
 
         // ---------------------------------------------------------------
@@ -196,6 +216,28 @@
             this.createWaterMaterial();
             this.createRiverbedMaterial();
 
+            // Half-res planar reflection target (allocated once; reused across theme/weather/race rebuilds)
+            const urlParams = (typeof window !== 'undefined' && window.location) ? new URLSearchParams(window.location.search) : null;
+            this.reflectionsEnabled = !(urlParams && urlParams.get('reflections') === '0');
+            const gl2 = renderer.capabilities && renderer.capabilities.isWebGL2;
+            const halfFloatOk = gl2 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
+            const rtType = halfFloatOk ? THREE.HalfFloatType : THREE.UnsignedByteType;
+            this.reflectionRT = new THREE.WebGLRenderTarget(2, 2, {
+                minFilter: THREE.LinearFilter,
+                magFilter: THREE.LinearFilter,
+                type: rtType,
+                depthBuffer: true,
+                stencilBuffer: false
+            });
+            this.reflectionRT.texture.colorSpace = THREE.LinearSRGBColorSpace;
+            this.reflectionCamera = new THREE.PerspectiveCamera();
+            if (typeof window !== 'undefined') {
+                this.resizeReflections(window.innerWidth, window.innerHeight);
+            }
+            if (this.waterMat) {
+                this.waterMat.uniforms.uReflectionMap.value = this.reflectionRT.texture;
+            }
+
             const saved = (typeof loadPersistentOtherSettings === 'function') ? loadPersistentOtherSettings() : {};
             global.AtmosphereEngine.init({
                 scene, renderer, lights,
@@ -206,7 +248,11 @@
             });
 
             this.createTemplates();
-            this.waterFX = new WaterFXSystem(scene);
+            this.waterFX = new WaterFXSystem(
+                scene,
+                (x, z, strength) => this.addWaveImpulse(x, z, strength),
+                () => this.resetWaveField()
+            );
 
             global.ThemeManager.configure({
                 root: landscapeGroup,
@@ -318,6 +364,7 @@
         }
 
         update(deltaReal, deltaSim, time, camera) {
+            this._waveTime = time;
             if (this.waterMat) {
                 this.waterMat.uniforms.uTime.value = time;
                 this._obstacleTimer = (this._obstacleTimer || 0) + (deltaReal || 0);
@@ -335,6 +382,288 @@
             if (this.waterFX) {
                 this.waterFX.update(deltaSim);
             }
+        }
+
+        setReflectionsEnabled(enabled) {
+            this.reflectionsEnabled = !!enabled;
+            if (!this.reflectionsEnabled && this.waterMat) {
+                this.waterMat.uniforms.uReflectionStrength.value = 0.0;
+            }
+        }
+
+        resizeReflections(cssW, cssH) {
+            if (!this.reflectionRT || !cssW || !cssH) return;
+            const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1, 1.5);
+            const rw = Math.max(2, Math.floor(cssW * dpr * 0.5));
+            const rh = Math.max(2, Math.floor(cssH * dpr * 0.5));
+            if (this.reflectionRT.width !== rw || this.reflectionRT.height !== rh) {
+                this.reflectionRT.setSize(rw, rh);
+            }
+        }
+
+        renderReflections(camera) {
+            if (!this.reflectionsEnabled || !this.reflectionRT || !this.reflectionCamera || !this.renderer || !this.scene || !this.waterMat || !camera) {
+                if (this.waterMat) this.waterMat.uniforms.uReflectionStrength.value = 0.0;
+                return;
+            }
+            const rc = this.reflectionCamera;
+            rc.fov = camera.fov;
+            rc.aspect = camera.aspect;
+            rc.near = camera.near;
+            rc.far = camera.far;
+            if (camera.view && camera.view.enabled) {
+                rc.setViewOffset(
+                    camera.view.fullWidth, camera.view.fullHeight,
+                    camera.view.offsetX, camera.view.offsetY,
+                    camera.view.width, camera.view.height
+                );
+            } else if (rc.view && rc.view.enabled) {
+                rc.clearViewOffset();
+            }
+
+            rc.position.set(camera.position.x, -camera.position.y, camera.position.z);
+            this._reflUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+            this._reflUp.y *= -1;
+            rc.up.copy(this._reflUp);
+
+            camera.getWorldDirection(this._reflDir);
+            this._reflDir.y *= -1;
+            this._reflLook.copy(rc.position).add(this._reflDir);
+            rc.lookAt(this._reflLook);
+            rc.updateMatrixWorld(true);
+            rc.updateProjectionMatrix();
+
+            this.waterMat.uniforms.uReflectionMatrix.value.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse);
+
+            // Lengyel oblique near-plane clip at y = 0.02 so terrain/pilings below water don't bleed into reflection
+            this._reflPlane.set(this._reflNormal.set(0, 1, 0), -0.02).applyMatrix4(rc.matrixWorldInverse);
+            if (this._reflPlane.normal.z < 0) {
+                const p = this._reflClipV4.set(
+                    this._reflPlane.normal.x,
+                    this._reflPlane.normal.y,
+                    this._reflPlane.normal.z,
+                    this._reflPlane.constant
+                );
+                const e = rc.projectionMatrix.elements;
+                const q = this._reflQ.set(
+                    (Math.sign(p.x) + e[8]) / e[0],
+                    (Math.sign(p.y) + e[9]) / e[5],
+                    -1.0,
+                    (1.0 + e[10]) / e[14]
+                );
+                const dot = p.dot(q);
+                if (Math.abs(dot) > 1e-6) {
+                    p.multiplyScalar(2.0 / dot);
+                    e[2] = p.x;
+                    e[6] = p.y;
+                    e[10] = p.z + 1.0;
+                    e[14] = p.w;
+                }
+            }
+
+            const renderer = this.renderer;
+            const prevTarget = renderer.getRenderTarget();
+            const prevToneMapping = renderer.toneMapping;
+            const prevShadowAuto = renderer.shadowMap.autoUpdate;
+            const prevChannelVis = this.channelGroup.visible;
+            const prevTroutVis = this.troutGroup.visible;
+            const prevFxVis = this.waterFX ? this.waterFX.group.visible : false;
+
+            try {
+                this.channelGroup.visible = false;
+                this.troutGroup.visible = false;
+                if (this.waterFX) this.waterFX.group.visible = false;
+
+                renderer.shadowMap.autoUpdate = false;
+                renderer.toneMapping = THREE.NoToneMapping;
+                renderer.setRenderTarget(this.reflectionRT);
+                renderer.clear();
+                renderer.render(this.scene, rc);
+                this.waterMat.uniforms.uReflectionStrength.value = 1.0;
+            } finally {
+                this.channelGroup.visible = prevChannelVis;
+                this.troutGroup.visible = prevTroutVis;
+                if (this.waterFX) this.waterFX.group.visible = prevFxVis;
+                renderer.toneMapping = prevToneMapping;
+                renderer.shadowMap.autoUpdate = prevShadowAuto;
+                renderer.setRenderTarget(prevTarget);
+            }
+        }
+
+        addWaveImpulse(x, z, strength = 1.0) {
+            const r = this._ripples[this._rippleCursor];
+            this._rippleCursor = (this._rippleCursor + 1) % this._ripples.length;
+            r.x = x;
+            r.z = z;
+            r.birthTime = this._waveTime;
+            r.strength = Math.min(2.0, Math.max(0.15, strength));
+            r.active = true;
+        }
+
+        resetWaveField() {
+            for (let i = 0; i < this._ripples.length; i++) {
+                const r = this._ripples[i];
+                r.birthTime = -999;
+                r.strength = 0;
+                r.active = false;
+                if (this.waterMat) this.waterMat.uniforms.uRipples.value[i].set(0, 0, -999, 0);
+            }
+            for (let i = 0; i < this._duckWakes.length; i++) {
+                const w = this._duckWakes[i];
+                w.speed = 0;
+                w.active = false;
+                if (this.waterMat) this.waterMat.uniforms.uDuckWakes.value[i].set(0, 0, 0, 0);
+            }
+        }
+
+        syncDuckWakes(racers) {
+            const uWakes = this.waterMat ? this.waterMat.uniforms.uDuckWakes.value : null;
+            const uRipples = this.waterMat ? this.waterMat.uniforms.uRipples.value : null;
+            for (let i = 0; i < this._duckWakes.length; i++) {
+                const w = this._duckWakes[i];
+                const r = racers && racers[i];
+                if (r && r.mesh) {
+                    const h = r.kartTiltGroup ? r.kartTiltGroup.rotation.y : 0;
+                    w.x = r.mesh.position.x;
+                    w.z = r.mesh.position.z;
+                    w.heading = h;
+                    w.sinH = Math.sin(h);
+                    w.cosH = Math.cos(h);
+                    w.speed = r.currentSpeed || 0;
+                    w.active = true;
+                    if (uWakes) uWakes[i].set(w.x, w.z, w.heading, w.speed);
+                } else {
+                    w.speed = 0;
+                    w.active = false;
+                    if (uWakes) uWakes[i].set(0, 0, 0, 0);
+                }
+            }
+            if (uRipples) {
+                for (let i = 0; i < this._ripples.length; i++) {
+                    const r = this._ripples[i];
+                    if (r.active) {
+                        uRipples[i].set(r.x, r.z, r.birthTime, r.strength);
+                    } else {
+                        uRipples[i].set(0, 0, -999, 0);
+                    }
+                }
+            }
+        }
+
+        sampleWaterSurface(x, z, time, excludeDuckId, out) {
+            const chop = this.waterMat ? this.waterMat.uniforms.uChop.value : 1.0;
+
+            // 1. Base river sine waves (matching waterMat vertex shader)
+            const p1 = z * 0.042 - time * 1.65 + x * 0.026;
+            const p2 = x * 0.068 + z * 0.030 - time * 1.35;
+            const p3 = (x - z) * 0.055 + time * 1.15;
+            const c1 = Math.cos(p1), s2 = Math.sin(p2), c3 = Math.cos(p3);
+
+            let h = (Math.sin(p1) * 0.24 + Math.cos(p2) * 0.14 + Math.sin(p3) * 0.08) * chop;
+            let dx = (c1 * 0.24 * 0.026 - s2 * 0.14 * 0.068 + c3 * 0.08 * 0.055) * chop;
+            let dz = (c1 * 0.24 * 0.042 - s2 * 0.14 * 0.030 - c3 * 0.08 * 0.055) * chop;
+            let pushX = 0;
+            let pushZ = 0;
+
+            // 2. Expanding radial splash / hop / trout ripples
+            const rSpeed = this._RIPPLE_SPEED;
+            const rMaxAge = this._RIPPLE_MAX_AGE;
+            for (let i = 0; i < this._ripples.length; i++) {
+                const r = this._ripples[i];
+                if (!r.active) continue;
+                const age = time - r.birthTime;
+                if (age < 0 || age > rMaxAge) continue;
+                const rx = x - r.x;
+                const rz = z - r.z;
+                const dist = Math.hypot(rx, rz);
+                if (dist < 0.05) continue;
+                const R = age * rSpeed;
+                const deltaR = dist - R;
+                if (deltaR > 9.0 || deltaR < -9.0) continue;
+
+                const fade = (1.0 - age / rMaxAge) * r.strength;
+                const env = Math.exp(-(deltaR * deltaR) / 14.0) * fade;
+                const wave = Math.cos(deltaR * 1.15);
+                const dWave = -Math.sin(deltaR * 1.15) * 1.15;
+
+                h += wave * env * 0.36;
+                const ux = rx / dist;
+                const uz = rz / dist;
+                const slope = dWave * env * 0.36;
+                dx += ux * slope;
+                dz += uz * slope;
+                const push = env * 1.85;
+                pushX += ux * push;
+                pushZ += uz * push;
+            }
+
+            // 3. Other ducks' Kelvin V-wakes
+            for (let i = 0; i < this._duckWakes.length; i++) {
+                if (i === excludeDuckId) continue;
+                const w = this._duckWakes[i];
+                if (!w.active || w.speed < 1.5) continue;
+                const rx = x - w.x;
+                const rz = z - w.z;
+                const along = -(rx * w.sinH + rz * w.cosH);
+                if (along < 1.5 || along > 54.0) continue;
+                const across = rx * w.cosH - rz * w.sinH;
+                const arm = 2.2 + along * 0.36;
+                const armDist = Math.abs(across) - arm;
+                if (armDist > 8.5 || armDist < -8.5) continue;
+
+                const spdFactor = Math.min(1.3, w.speed / 24.0);
+                const longFade = Math.min(1.0, (along - 1.5) / 5.0) * (1.0 - along / 54.0);
+                const env = Math.exp(-(armDist * armDist) / 11.0) * longFade * spdFactor;
+                const crest = Math.cos(armDist * 1.05);
+                const dCrest = -Math.sin(armDist * 1.05) * 1.05;
+
+                h += crest * env * 0.28;
+                const sideSign = across >= 0 ? 1.0 : -1.0;
+                const nx = w.cosH * sideSign;
+                const nz = -w.sinH * sideSign;
+                const slope = dCrest * env * 0.28;
+                dx += nx * slope;
+                dz += nz * slope;
+                const push = env * 1.65;
+                pushX += nx * push;
+                pushZ += nz * push;
+            }
+
+            // 4. Environmental obstacle chop (rocks & reeds)
+            const obs = this._obstacleSrc;
+            if (obs && obs.length > 0) {
+                for (let i = 0; i < obs.length; i++) {
+                    const ob = obs[i];
+                    if (ob.type !== 'rock' && ob.type !== 'reed') continue;
+                    const rad = ob.radius || 4.5;
+                    const maxR = rad * 3.8;
+                    const rx = x - ob.worldX;
+                    if (rx > maxR || rx < -maxR) continue;
+                    const rz = z - ob.worldZ;
+                    if (rz > maxR || rz < -maxR) continue;
+                    const distSq = rx * rx + rz * rz;
+                    if (distSq >= maxR * maxR) continue;
+                    const dist = Math.sqrt(distSq);
+                    const ringFade = Math.max(0, 1.0 - dist / maxR) * Math.min(1.0, dist / Math.max(1.0, rad));
+                    const phase = (dist - rad) * 0.85 - time * 2.3;
+                    h += Math.sin(phase) * 0.16 * ringFade;
+                    const invD = 1.0 / Math.max(0.1, dist);
+                    const ux = rx * invD;
+                    const uz = rz * invD;
+                    const slope = Math.cos(phase) * 0.85 * 0.16 * ringFade;
+                    dx += ux * slope;
+                    dz += uz * slope;
+                    pushX += ux * ringFade * 1.1;
+                    pushZ += uz * ringFade * 1.1;
+                }
+            }
+
+            out.height = h;
+            out.dx = dx;
+            out.dz = dz;
+            out.pushX = pushX;
+            out.pushZ = pushZ;
+            return out;
         }
 
         createRiverbedMaterial() {
@@ -435,7 +764,12 @@
                     uLightLevel: { value: 1.0 },
                     uRain: { value: 0.0 },
                     uObstacleCount: { value: 0 },
-                    uObstacles: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 1, 0)) }
+                    uObstacles: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, 1, 0)) },
+                    uReflectionMap: { value: null },
+                    uReflectionMatrix: { value: new THREE.Matrix4() },
+                    uReflectionStrength: { value: 0.0 },
+                    uRipples: { value: Array.from({ length: 16 }, () => new THREE.Vector4(0, 0, -999, 0)) },
+                    uDuckWakes: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) }
                 },
                 vertexShader: `
                     uniform float uTime;
@@ -482,6 +816,11 @@
                     uniform float uRain;
                     uniform int uObstacleCount;
                     uniform vec4 uObstacles[12]; // xy = world XZ, z = radius
+                    uniform sampler2D uReflectionMap;
+                    uniform mat4 uReflectionMatrix;
+                    uniform float uReflectionStrength;
+                    uniform vec4 uRipples[16]; // xy = world XZ, z = birthTime, w = strength
+                    uniform vec4 uDuckWakes[8]; // xy = world XZ, z = heading, w = speed
 
                     varying vec2 vUv;
                     varying vec3 vWorldPos;
@@ -507,8 +846,50 @@
                             nMix += n3 * 0.42 * uRain;
                         }
 
+                        // Dynamic expanding splash ripples + duck Kelvin V-wakes
+                        vec2 dynGrad = vec2(0.0);
+                        float dynFoam = 0.0;
+                        for (int ri = 0; ri < 16; ri++) {
+                            vec4 rp = uRipples[ri];
+                            if (rp.w <= 0.001) continue;
+                            float age = uTime - rp.z;
+                            if (age < 0.0 || age > 3.2) continue;
+                            vec2 rVec = vWorldPos.xz - rp.xy;
+                            float dist = length(rVec);
+                            if (dist < 0.05) continue;
+                            float deltaR = dist - age * 16.0;
+                            if (abs(deltaR) > 9.0) continue;
+                            float fade = (1.0 - age / 3.2) * rp.w;
+                            float env = exp(-(deltaR * deltaR) / 14.0) * fade;
+                            float dWave = -sin(deltaR * 1.15) * 1.15;
+                            vec2 rDir = rVec / dist;
+                            dynGrad += rDir * (dWave * env * 0.36);
+                            dynFoam = max(dynFoam, max(0.0, cos(deltaR * 1.15)) * env * 0.45);
+                        }
+                        for (int di = 0; di < 8; di++) {
+                            vec4 dw = uDuckWakes[di];
+                            if (dw.w < 1.5) continue;
+                            vec2 dVec = vWorldPos.xz - dw.xy;
+                            float sH = sin(dw.z);
+                            float cH = cos(dw.z);
+                            float along = -(dVec.x * sH + dVec.y * cH);
+                            if (along < 1.5 || along > 54.0) continue;
+                            float across = dVec.x * cH - dVec.y * sH;
+                            float arm = 2.2 + along * 0.36;
+                            float armDist = abs(across) - arm;
+                            if (abs(armDist) > 8.5) continue;
+                            float spdFactor = min(1.3, dw.w / 24.0);
+                            float longFade = clamp((along - 1.5) / 5.0, 0.0, 1.0) * (1.0 - along / 54.0);
+                            float env = exp(-(armDist * armDist) / 11.0) * longFade * spdFactor;
+                            float dCrest = -sin(armDist * 1.05) * 1.05;
+                            float sideSign = across >= 0.0 ? 1.0 : -1.0;
+                            vec2 wDir = vec2(cH * sideSign, -sH * sideSign);
+                            dynGrad += wDir * (dCrest * env * 0.28);
+                            dynFoam = max(dynFoam, smoothstep(0.35, 1.0, cos(armDist * 1.05)) * env * 0.42);
+                        }
+
                         float nStr = 0.58 * (0.7 + 0.3 * uChop);
-                        vec3 N = normalize(vec3(nMix.x * nStr, 1.0, nMix.y * nStr));
+                        vec3 N = normalize(vec3(nMix.x * nStr - dynGrad.x, 1.0, nMix.y * nStr - dynGrad.y));
                         vec3 V = normalize(cameraPosition - vWorldPos);
                         float NdotV = max(dot(N, V), 0.0);
 
@@ -532,6 +913,18 @@
                         // Subtle bank greenery & timber bounce reflection close to walls
                         float bankReflMask = 1.0 - smoothstep(0.03, 0.17, edgeDist);
                         skyRefl = mix(skyRefl, vec3(0.28, 0.58, 0.32) * uLightLevel, bankReflMask * 0.30);
+
+                        // Blend live half-res planar reflection (bridges, ducks, banks, sky)
+                        if (uReflectionStrength > 0.01) {
+                            vec4 reflClip = uReflectionMatrix * vec4(vWorldPos.x, 0.0, vWorldPos.z, 1.0);
+                            vec2 reflUv = reflClip.xy / max(reflClip.w, 0.0001) * 0.5 + 0.5;
+                            vec2 reflDistort = N.xz * (0.045 + 0.025 * uChop);
+                            vec2 distortedUv = reflUv + reflDistort;
+                            float border = min(min(distortedUv.x, distortedUv.y), min(1.0 - distortedUv.x, 1.0 - distortedUv.y));
+                            float reflEdge = smoothstep(0.0, 0.05, border) * step(0.0, reflClip.w);
+                            vec3 planarRefl = texture2D(uReflectionMap, clamp(distortedUv, 0.002, 0.998)).rgb;
+                            skyRefl = mix(skyRefl, planarRefl, reflEdge * uReflectionStrength * 0.88);
+                        }
 
                         vec3 baseCol = mix(bodyCol, skyRefl, clamp(fresnel * 0.86, 0.06, 0.90));
 
@@ -575,12 +968,12 @@
 
                         vec3 foamCol = vec3(0.95, 0.99, 1.0) * mix(0.35, 1.0, uLightLevel);
                         baseCol = mix(baseCol, foamCol, foam * 0.86);
-                        baseCol = mix(baseCol, foamCol, clamp(bankLines * 0.38 + obstLines * 0.42 + obstFoam * 0.82, 0.0, 0.9));
+                        baseCol = mix(baseCol, foamCol, clamp(bankLines * 0.38 + obstLines * 0.42 + obstFoam * 0.82 + dynFoam, 0.0, 0.9));
 
                         // More transparent water body so riverbed caustics, pebbles, weeds & trout shine clearly below
                         float bodyAlpha = mix(0.24, 0.46, depthT);
                         float specBoost = clamp((broadSpec + sharpSpec) * 0.32 * uSpecular, 0.0, 0.32);
-                        float alpha = clamp(mix(bodyAlpha, 0.84, fresnel * 0.72) + foam * 0.52 + (bankLines * 0.18 + obstLines * 0.22 + obstFoam * 0.5) + surfaceCell * 0.14 + specBoost, 0.24, 0.93);
+                        float alpha = clamp(mix(bodyAlpha, 0.84, fresnel * 0.72) + foam * 0.52 + (bankLines * 0.18 + obstLines * 0.22 + obstFoam * 0.5 + dynFoam * 0.35) + surfaceCell * 0.14 + specBoost, 0.24, 0.93);
 
                         gl_FragColor = vec4(baseCol, alpha);
                         #include <tonemapping_fragment>
@@ -1401,8 +1794,10 @@
     // POOLED WATER WAKE, RIPPLE & SPLASH DROPLET SYSTEM
     // --------------------------------------------------------
     class WaterFXSystem {
-        constructor(scene) {
+        constructor(scene, onImpulse, onReset) {
             this.group = new THREE.Group();
+            this.onImpulse = onImpulse || null;
+            this.onReset = onReset || null;
             scene.add(this.group);
 
             // 128x128 Hydrodynamic V-Chevron Wave & Bubble Foam Texture
@@ -1583,6 +1978,7 @@
 
         spawnSplashBurst(x, z, count = 12, intensity = 1.0) {
             this.spawnRipple(x, z, 2.2 * intensity);
+            if (this.onImpulse) this.onImpulse(x, z, 0.75 * intensity);
             for (let i = 0; i < count; i++) {
                 const d = this.drops[this.dropIdx];
                 this.dropIdx = (this.dropIdx + 1) % this.DROP_COUNT;
@@ -1655,6 +2051,7 @@
             for (const w of this.wakes) { w.active = false; w.mesh.visible = false; }
             for (const r of this.rings) { r.active = false; r.mesh.visible = false; }
             for (const d of this.drops) { d.active = false; d.mesh.visible = false; }
+            if (this.onReset) this.onReset();
         }
     }
 
