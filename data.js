@@ -2,8 +2,8 @@
 
 const APP_INFO = {
     title: "Quacky Races",
-    version: "Version 2.0 – British River Regatta Edition",
-    description: "Developed for Picket Piece Social Club. A real-time 3D WebGL British village river duck racing simulation powered by Three.js. Features include 8 custom racing ducks, animated faceted river water, British riverside cottages & countryside, live telemetry tracking, and dual-screen tote betting.",
+    version: "Version 2.0",
+    description: "A real-time duck racing simulation powered by Three.js. Features include live telemetry tracking and dual-screen tote administration.",
     credits: [
         {
             title: "Low-Poly Wooden Bench",
@@ -120,6 +120,7 @@ const DEFAULT_RACES = [
 // ============================================
 // SHARED TOTE BETTING & SESSION MANAGEMENT
 // ============================================
+const RACE_DATA_STORAGE_KEY = 'quackyRaceData_v2';
 const SESSION_STORAGE_KEY = 'quackySession_v1';
 // Course geometry shared by the projector, track profile and tests. The course was originally 4200 m / 184 s;
 // halving the length while halving the target time keeps duck speed (baseSpeed = length / time) identical.
@@ -185,6 +186,62 @@ function ensureCustomSceneryMap(race) {
     return true;
 }
 
+function normalizeStoredRace(race, fallbackIdx) {
+    const rawNames = Array.isArray(race.racers) ? race.racers : (Array.isArray(race.ducks) ? race.ducks : []);
+    const racers = [];
+    for (let i = 0; i < 8; i++) {
+        const val = typeof rawNames[i] === 'string' ? rawNames[i].trim() : '';
+        racers.push(val || `Duck ${i + 1}`);
+    }
+    const normalized = {
+        id: race.id || `race_${fallbackIdx + 1}`,
+        name: String(race.name || `Race ${fallbackIdx + 1}`).trim() || `Race ${fallbackIdx + 1}`,
+        trackCurve: race.trackCurve || 'picket_piece',
+        racers
+    };
+    if (race.sceneryMap) normalized.sceneryMap = race.sceneryMap;
+    if (Array.isArray(race.ducks)) normalized.ducks = [...racers];
+    return normalized;
+}
+
+function loadStoredRaces() {
+    try {
+        const raw = localStorage.getItem(RACE_DATA_STORAGE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(r => r && typeof r.name === 'string' && (Array.isArray(r.racers) || Array.isArray(r.ducks)))) {
+                return parsed.map((r, idx) => normalizeStoredRace(r, idx));
+            }
+        }
+    } catch (e) {
+        console.warn('Error reading quackyRaceData_v2:', e);
+    }
+    return (typeof DEFAULT_RACES !== 'undefined') ? JSON.parse(JSON.stringify(DEFAULT_RACES)) : [];
+}
+
+function saveStoredRaces(races) {
+    try {
+        localStorage.setItem(RACE_DATA_STORAGE_KEY, JSON.stringify(races));
+    } catch (e) {
+        console.warn('Error saving quackyRaceData_v2:', e);
+    }
+}
+
+function normalizeOtherSettings(src, fallback) {
+    const base = fallback || DEFAULT_TOTE_SETTINGS;
+    const s = src || {};
+    return {
+        engineVolume: typeof s.engineVolume === 'number' ? s.engineVolume : base.engineVolume,
+        impactVolume: typeof s.impactVolume === 'number' ? s.impactVolume : base.impactVolume,
+        announcerVolume: typeof s.announcerVolume === 'number' ? s.announcerVolume : base.announcerVolume,
+        masterMute: typeof s.masterMute === 'boolean' ? s.masterMute : Boolean(base.masterMute),
+        hazardDensity: ['high', 'normal', 'low', 'disabled'].includes(s.hazardDensity) ? s.hazardDensity : base.hazardDensity,
+        simulationSpeed: typeof s.simulationSpeed === 'number' ? s.simulationSpeed : base.simulationSpeed,
+        theme: isValidThemeId(s.theme) ? s.theme : base.theme,
+        weather: isValidWeatherId(s.weather) ? s.weather : base.weather
+    };
+}
+
 /**
  * Helper to load persistent other settings (audio, hazard density, pace) across sessions
  */
@@ -192,29 +249,10 @@ function loadPersistentOtherSettings() {
     try {
         const raw = localStorage.getItem('quacky_other_settings') || localStorage.getItem('quacky_audio_settings');
         if (raw) {
-            const parsed = JSON.parse(raw);
-            return {
-                engineVolume: typeof parsed.engineVolume === 'number' ? parsed.engineVolume : 100,
-                impactVolume: typeof parsed.impactVolume === 'number' ? parsed.impactVolume : 100,
-                announcerVolume: typeof parsed.announcerVolume === 'number' ? parsed.announcerVolume : 100,
-                masterMute: Boolean(parsed.masterMute),
-                hazardDensity: ['high', 'normal', 'low', 'disabled'].includes(parsed.hazardDensity) ? parsed.hazardDensity : 'normal',
-                simulationSpeed: typeof parsed.simulationSpeed === 'number' ? parsed.simulationSpeed : 1.0,
-                theme: isValidThemeId(parsed.theme) ? parsed.theme : DEFAULT_THEME_ID,
-                weather: isValidWeatherId(parsed.weather) ? parsed.weather : DEFAULT_WEATHER_ID
-            };
+            return normalizeOtherSettings(JSON.parse(raw), DEFAULT_TOTE_SETTINGS);
         }
     } catch (e) {}
-    return {
-        engineVolume: 100,
-        impactVolume: 100,
-        announcerVolume: 100,
-        masterMute: false,
-        hazardDensity: 'normal',
-        simulationSpeed: 1.0,
-        theme: DEFAULT_THEME_ID,
-        weather: DEFAULT_WEATHER_ID
-    };
+    return normalizeOtherSettings(null, DEFAULT_TOTE_SETTINGS);
 }
 
 const loadPersistentAudioSettings = loadPersistentOtherSettings;
@@ -224,16 +262,7 @@ const loadPersistentAudioSettings = loadPersistentOtherSettings;
  */
 function savePersistentOtherSettings(settings) {
     try {
-        const payload = {
-            engineVolume: typeof settings?.engineVolume === 'number' ? settings.engineVolume : 100,
-            impactVolume: typeof settings?.impactVolume === 'number' ? settings.impactVolume : 100,
-            announcerVolume: typeof settings?.announcerVolume === 'number' ? settings.announcerVolume : 100,
-            masterMute: Boolean(settings?.masterMute),
-            hazardDensity: ['high', 'normal', 'low', 'disabled'].includes(settings?.hazardDensity) ? settings.hazardDensity : 'normal',
-            simulationSpeed: typeof settings?.simulationSpeed === 'number' ? settings.simulationSpeed : 1.0,
-            theme: isValidThemeId(settings?.theme) ? settings.theme : DEFAULT_THEME_ID,
-            weather: isValidWeatherId(settings?.weather) ? settings.weather : DEFAULT_WEATHER_ID
-        };
+        const payload = normalizeOtherSettings(settings, DEFAULT_TOTE_SETTINGS);
         localStorage.setItem('quacky_other_settings', JSON.stringify(payload));
         localStorage.setItem('quacky_audio_settings', JSON.stringify({
             engineVolume: payload.engineVolume,
@@ -333,30 +362,7 @@ function loadSessionData() {
                         parsed.settings.startingFloat = 0.00;
                     }
                     const persistentOther = loadPersistentOtherSettings();
-                    if (typeof parsed.settings.engineVolume !== 'number') {
-                        parsed.settings.engineVolume = persistentOther.engineVolume;
-                    }
-                    if (typeof parsed.settings.impactVolume !== 'number') {
-                        parsed.settings.impactVolume = persistentOther.impactVolume;
-                    }
-                    if (typeof parsed.settings.announcerVolume !== 'number') {
-                        parsed.settings.announcerVolume = persistentOther.announcerVolume;
-                    }
-                    if (typeof parsed.settings.masterMute !== 'boolean') {
-                        parsed.settings.masterMute = persistentOther.masterMute;
-                    }
-                    if (!['high', 'normal', 'low', 'disabled'].includes(parsed.settings.hazardDensity)) {
-                        parsed.settings.hazardDensity = persistentOther.hazardDensity;
-                    }
-                    if (typeof parsed.settings.simulationSpeed !== 'number') {
-                        parsed.settings.simulationSpeed = persistentOther.simulationSpeed;
-                    }
-                    if (!isValidThemeId(parsed.settings.theme)) {
-                        parsed.settings.theme = persistentOther.theme;
-                    }
-                    if (!isValidWeatherId(parsed.settings.weather)) {
-                        parsed.settings.weather = persistentOther.weather;
-                    }
+                    Object.assign(parsed.settings, normalizeOtherSettings(parsed.settings, persistentOther));
                 }
                 return parsed;
             }
@@ -372,14 +378,7 @@ function loadSessionData() {
         toteState: "BETTING",
         settings: {
             ...DEFAULT_TOTE_SETTINGS,
-            engineVolume: persistentOther.engineVolume,
-            impactVolume: persistentOther.impactVolume,
-            announcerVolume: persistentOther.announcerVolume,
-            masterMute: persistentOther.masterMute,
-            hazardDensity: persistentOther.hazardDensity,
-            simulationSpeed: persistentOther.simulationSpeed,
-            theme: persistentOther.theme,
-            weather: persistentOther.weather
+            ...persistentOther
         },
         currentBets: [0, 0, 0, 0, 0, 0, 0, 0],
         currentStartTickets: [1, 1, 1, 1, 1, 1, 1, 1],
@@ -405,30 +404,7 @@ function resetSessionData() {
     const existing = loadSessionData();
     const persistentOther = loadPersistentOtherSettings();
     const preservedSettings = existing?.settings ? { ...existing.settings } : { ...DEFAULT_TOTE_SETTINGS };
-    if (typeof preservedSettings.engineVolume !== 'number') {
-        preservedSettings.engineVolume = persistentOther.engineVolume;
-    }
-    if (typeof preservedSettings.impactVolume !== 'number') {
-        preservedSettings.impactVolume = persistentOther.impactVolume;
-    }
-    if (typeof preservedSettings.announcerVolume !== 'number') {
-        preservedSettings.announcerVolume = persistentOther.announcerVolume;
-    }
-    if (typeof preservedSettings.masterMute !== 'boolean') {
-        preservedSettings.masterMute = persistentOther.masterMute;
-    }
-    if (!['high', 'normal', 'low', 'disabled'].includes(preservedSettings.hazardDensity)) {
-        preservedSettings.hazardDensity = persistentOther.hazardDensity;
-    }
-    if (typeof preservedSettings.simulationSpeed !== 'number') {
-        preservedSettings.simulationSpeed = persistentOther.simulationSpeed;
-    }
-    if (!isValidThemeId(preservedSettings.theme)) {
-        preservedSettings.theme = persistentOther.theme;
-    }
-    if (!isValidWeatherId(preservedSettings.weather)) {
-        preservedSettings.weather = persistentOther.weather;
-    }
+    Object.assign(preservedSettings, normalizeOtherSettings(preservedSettings, persistentOther));
     const freshSession = {
         sessionId: generateSessionId(),
         currentRaceIndex: 0,

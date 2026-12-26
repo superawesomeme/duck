@@ -518,8 +518,17 @@
             const uRipples = this.waterMat ? this.waterMat.uniforms.uRipples.value : null;
             for (let i = 0; i < this._duckWakes.length; i++) {
                 const w = this._duckWakes[i];
-                const r = racers && racers[i];
-                if (r && r.mesh) {
+                w.speed = 0;
+                w.active = false;
+                if (uWakes) uWakes[i].set(0, 0, 0, 0);
+            }
+            if (Array.isArray(racers)) {
+                for (let i = 0; i < racers.length; i++) {
+                    const r = racers[i];
+                    if (!r || !r.mesh) continue;
+                    const slot = (typeof r.id === 'number' && r.id >= 0 && r.id < this._duckWakes.length) ? r.id : i;
+                    const w = this._duckWakes[slot];
+                    if (!w) continue;
                     const h = r.kartTiltGroup ? r.kartTiltGroup.rotation.y : 0;
                     w.x = r.mesh.position.x;
                     w.z = r.mesh.position.z;
@@ -528,11 +537,7 @@
                     w.cosH = Math.cos(h);
                     w.speed = r.currentSpeed || 0;
                     w.active = true;
-                    if (uWakes) uWakes[i].set(w.x, w.z, w.heading, w.speed);
-                } else {
-                    w.speed = 0;
-                    w.active = false;
-                    if (uWakes) uWakes[i].set(0, 0, 0, 0);
+                    if (uWakes) uWakes[slot].set(w.x, w.z, w.heading, w.speed);
                 }
             }
             if (uRipples) {

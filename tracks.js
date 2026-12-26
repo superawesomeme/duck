@@ -154,7 +154,7 @@ function createRiverProfile(track) {
     return {
         id: track.id,
         name: track.name,
-        getPoint(z) {
+        getPoint(z, out) {
             if (z < -40) {
                 const s = -40 - z;
                 const L = 740;
@@ -176,17 +176,32 @@ function createRiverProfile(track) {
                 const slope = -rearDir * dxMag;
                 const d2x = rearDir * d2xMag;
                 const norm = Math.hypot(slope, 1);
+                const heading = Math.atan(slope);
+                const curvature = d2x / Math.pow(norm, 3);
+                if (out) {
+                    out.x = rxPos;
+                    out.y = 0;
+                    out.z = z;
+                    out.dx = slope;
+                    out.d2x = d2x;
+                    out.heading = heading;
+                    out.curvature = curvature;
+                    out.tangent.set(slope / norm, 0, 1 / norm);
+                    out.right.set(1 / norm, 0, -slope / norm);
+                    out.normal.set(-1 / norm, 0, slope / norm);
+                    return out;
+                }
                 return {
                     x: rxPos,
                     y: 0,
                     z,
                     dx: slope,
                     d2x,
-                    heading: Math.atan(slope),
+                    heading,
                     tangent: new THREE.Vector3(slope / norm, 0, 1 / norm),
                     right: new THREE.Vector3(1 / norm, 0, -slope / norm),
                     normal: new THREE.Vector3(-1 / norm, 0, slope / norm),
-                    curvature: d2x / Math.pow(norm, 3)
+                    curvature
                 };
             }
             let e = 1, de = 0, dde = 0;
@@ -209,13 +224,27 @@ function createRiverProfile(track) {
             const slope = de * x + e * dx;
             const norm = Math.hypot(slope, 1);
             const curvature = dde * x + 2 * de * dx + e * ddx;
+            const heading = Math.atan(slope);
+            if (out) {
+                out.x = e * x;
+                out.y = 0;
+                out.z = z;
+                out.dx = slope;
+                out.d2x = curvature;
+                out.heading = heading;
+                out.curvature = curvature;
+                out.tangent.set(slope / norm, 0, 1 / norm);
+                out.right.set(1 / norm, 0, -slope / norm);
+                out.normal.set(-1 / norm, 0, slope / norm);
+                return out;
+            }
             return {
                 x: e * x,
                 y: 0,
                 z,
                 dx: slope,
                 d2x: curvature,
-                heading: Math.atan(slope),
+                heading,
                 tangent: new THREE.Vector3(slope / norm, 0, 1 / norm),
                 right: new THREE.Vector3(1 / norm, 0, -slope / norm),
                 normal: new THREE.Vector3(-1 / norm, 0, slope / norm),

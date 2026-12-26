@@ -758,15 +758,82 @@ tbody tr.winner-row {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
+    transition: border-color 0.15s ease, opacity 0.15s ease, transform 0.15s ease;
+}
+
+.roster-card.dragging {
+    opacity: 0.45;
+}
+
+.roster-card.drag-over {
+    border-color: var(--broadcast-accent);
+    box-shadow: 0 0 0 2px rgba(0, 180, 216, 0.35);
+}
+
+.roster-card.is-editing {
+    border-color: var(--broadcast-accent);
+    background: rgba(0, 25, 48, 0.65);
 }
 
 .roster-card-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     margin-bottom: 10px;
     padding-bottom: 6px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.roster-header-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.roster-header-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.roster-drag-handle {
+    cursor: grab;
+    color: var(--broadcast-muted);
+    font-size: 1rem;
+    line-height: 1;
+    letter-spacing: -2px;
+    user-select: none;
+    padding: 2px 4px;
+}
+
+.roster-drag-handle:active {
+    cursor: grabbing;
+}
+
+.btn-reorder-race {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #cfe8ff;
+    font-size: 0.7rem;
+    line-height: 1;
+    padding: 4px 6px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.btn-reorder-race:hover:not(:disabled) {
+    background: var(--broadcast-accent);
+    border-color: var(--broadcast-accent);
+    color: #fff;
+}
+
+.btn-reorder-race:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
 }
 
 .roster-title {
@@ -774,6 +841,8 @@ tbody tr.winner-row {
     font-weight: 700;
     font-size: 1.15rem;
     color: #fff;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .roster-tag {
@@ -796,6 +865,63 @@ tbody tr.winner-row {
     line-height: 1.4;
     color: #ccc;
     margin-bottom: 12px;
+}
+
+.roster-edit-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.roster-edit-title {
+    width: 100%;
+    background: #081b2e;
+    border: 1px solid var(--broadcast-border);
+    border-radius: 4px;
+    color: #fff;
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 1.05rem;
+    font-weight: 700;
+    padding: 6px 10px;
+}
+
+.roster-edit-title:focus,
+.roster-edit-racer:focus {
+    outline: none;
+    border-color: var(--broadcast-accent);
+}
+
+.roster-edit-racers {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.roster-edit-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.roster-edit-row .lane-badge {
+    width: 24px;
+    height: 24px;
+    font-size: 0.85rem;
+    flex-shrink: 0;
+}
+
+.roster-edit-racer {
+    flex: 1;
+    min-width: 0;
+    background: #081b2e;
+    border: 1px solid var(--broadcast-border);
+    border-radius: 4px;
+    color: #fff;
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 0.95rem;
+    font-weight: 600;
+    padding: 4px 8px;
 }
 
 .roster-header {
@@ -824,10 +950,11 @@ tbody tr.winner-row {
     gap: 8px;
 }
 
-.btn-export-race {
-    background: rgba(0, 180, 216, 0.15);
-    border: 1px solid var(--broadcast-accent);
-    color: #9ce8ff;
+.btn-edit-race,
+.btn-cancel-edit,
+.btn-save-edit,
+.btn-export-race,
+.btn-delete-race {
     font-family: 'Rajdhani', sans-serif;
     font-weight: 700;
     font-size: 0.85rem;
@@ -835,6 +962,44 @@ tbody tr.winner-row {
     border-radius: 4px;
     cursor: pointer;
     transition: all 0.15s ease;
+}
+
+.btn-edit-race {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    color: #fff;
+}
+
+.btn-edit-race:hover {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.btn-save-edit {
+    background: rgba(46, 229, 157, 0.18);
+    border: 1px solid var(--broadcast-ecto);
+    color: var(--broadcast-ecto);
+}
+
+.btn-save-edit:hover {
+    background: var(--broadcast-ecto);
+    color: #000;
+}
+
+.btn-cancel-edit {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #ccc;
+}
+
+.btn-cancel-edit:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+}
+
+.btn-export-race {
+    background: rgba(0, 180, 216, 0.15);
+    border: 1px solid var(--broadcast-accent);
+    color: #9ce8ff;
 }
 
 .btn-export-race:hover {
@@ -846,18 +1011,16 @@ tbody tr.winner-row {
     background: rgba(244, 41, 65, 0.15);
     border: 1px solid var(--broadcast-red);
     color: #ff8a80;
-    font-family: 'Rajdhani', sans-serif;
-    font-weight: 700;
-    font-size: 0.85rem;
-    padding: 4px 10px;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: all 0.15s ease;
 }
 
-.btn-delete-race:hover {
+.btn-delete-race:hover:not(:disabled) {
     background: var(--broadcast-red);
     color: #fff;
+}
+
+.btn-delete-race:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
 }
 
 /* Custom Race Creation Form */

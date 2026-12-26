@@ -131,10 +131,14 @@ broadcastChannel.onmessage = (event) => {
 
         case 'ROSTER_UPDATED':
             if (typeof loadRaceData === 'function') loadRaceData();
-            if (typeof populateRaceSelector === 'function') populateRaceSelector();
-            if (typeof updateRacerPreview === 'function') updateRacerPreview();
             if (typeof initRacers === 'function') initRacers();
             if (typeof generateTrackHazards === 'function') generateTrackHazards();
+            if (raceState === RACE_STATE.READY && typeof resolveRiverTrack === 'function' && typeof rebuildTrackLandscape === 'function') {
+                const nextTrack = resolveRiverTrack(storedRaces[currentRaceIndex]);
+                if (nextTrack && nextTrack.id !== activeTrackId) {
+                    rebuildTrackLandscape();
+                }
+            }
             break;
 
         case 'OTHER_SETTINGS_UPDATED':
@@ -696,34 +700,29 @@ function fadeOutAudio(audio, duration) {
 
 // -- STORAGE LOGIC --
 function loadRaceData() {
-    const data = localStorage.getItem(STORAGE_KEY);
-    if (data) {
-        try {
-            const parsed = JSON.parse(data);
-            const customRaces = Array.isArray(parsed) ? parsed.filter(r => r.id && String(r.id).startsWith('custom_')) : [];
-            if (typeof DEFAULT_RACES !== 'undefined') {
-                storedRaces = JSON.parse(JSON.stringify(DEFAULT_RACES)).concat(customRaces);
-            } else {
-                storedRaces = parsed;
-            }
-        } catch (e) {
-            storedRaces = (typeof DEFAULT_RACES !== 'undefined') ? JSON.parse(JSON.stringify(DEFAULT_RACES)) : [];
-        }
+    if (typeof loadStoredRaces === 'function') {
+        storedRaces = loadStoredRaces();
     } else if (typeof DEFAULT_RACES !== 'undefined') {
         storedRaces = JSON.parse(JSON.stringify(DEFAULT_RACES));
     } else {
         storedRaces = [];
     }
     const session = (typeof loadSessionData === 'function') ? loadSessionData() : null;
-    if (session && typeof session.currentRaceIndex === 'number' && session.currentRaceIndex >= 0 && session.currentRaceIndex < storedRaces.length) {
-        currentRaceIndex = session.currentRaceIndex;
+    if (session && typeof session.currentRaceIndex === 'number' && storedRaces.length > 0) {
+        currentRaceIndex = Math.max(0, Math.min(session.currentRaceIndex, storedRaces.length - 1));
+    } else if (currentRaceIndex >= storedRaces.length) {
+        currentRaceIndex = Math.max(0, storedRaces.length - 1);
     }
     populateRaceSelector();
     updateRacerPreview();
 }
 
 function saveRaceData() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(storedRaces));
+    if (typeof saveStoredRaces === 'function') {
+        saveStoredRaces(storedRaces);
+    } else {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(storedRaces));
+    }
 }
 
 function loadAboutInfo() {
@@ -849,8 +848,24 @@ window.spookyScenery = { group: RiverWorld.sceneryGroup };
 let activeTrackProfile = createRiverProfile(RIVER_TRACKS[0]);
 let activeTrackId = null;
 
-function getActiveTrackPoint(z) {
-    return activeTrackProfile.getPoint(z);
+function createScratchTrackPoint() {
+    return {
+        x: 0, y: 0, z: 0, dx: 0, d2x: 0, heading: 0, curvature: 0,
+        tangent: new THREE.Vector3(),
+        right: new THREE.Vector3(),
+        normal: new THREE.Vector3()
+    };
+}
+const _racerPtPre = createScratchTrackPoint();
+const _racerPtPost = createScratchTrackPoint();
+const _camLeadPt = createScratchTrackPoint();
+const _camGuardPt = createScratchTrackPoint();
+const _pigeonCamDir = new THREE.Vector3();
+const _pigeonCamRight = new THREE.Vector3();
+const _pigeonCamUp = new THREE.Vector3();
+
+function getActiveTrackPoint(z, out) {
+    return activeTrackProfile.getPoint(z, out);
 }
 
 function rebuildTrackLandscape() {
@@ -1464,10 +1479,12 @@ function updateAmbientPigeons(delta, time) {
     if (activePigeons.length === 0) return;
 
     const camPos = camera.position;
-    const camDir = new THREE.Vector3();
-    camera.getWorldDirection(camDir);
-    const camRight = new THREE.Vector3().crossVectors(camDir, camera.up).normalize();
-    const camUp = new THREE.Vector3().crossVectors(camRight, camDir).normalize();
+    camera.getWorldDirection(_pigeonCamDir);
+    _pigeonCamRight.crossVectors(_pigeonCamDir, camera.up).normalize();
+    _pigeonCamUp.crossVectors(_pigeonCamRight, _pigeonCamDir).normalize();
+    const camDir = _pigeonCamDir;
+    const camRight = _pigeonCamRight;
+    const camUp = _pigeonCamUp;
 
     for (let i = activePigeons.length - 1; i >= 0; i--) {
         const bird = activePigeons[i];
@@ -2110,7 +2127,7 @@ class Duck {
         this.bounceVelZ *= Math.exp(-3.6 * delta);
 
         // Fluid lane-free river drift, curve current, soft bank cushion & anti-bunching pressure
-        const ptPre = getActiveTrackPoint(prevZ);
+        const ptPre = getActiveTrackPoint(prevZ, _racerPtPre);
         const eddy = Math.sin(this.position.z * 0.011 + time * 0.45 + this.id * 1.3) * 2.2
                    + Math.cos(this.position.z * 0.006 - time * 0.32 + this.id * 2.1) * 1.8;
         const curveDrift = -ptPre.curvature * 95.0;
@@ -2166,7 +2183,7 @@ class Duck {
         // Solid impenetrable river rocks force ducks cleanly around them and slow them down
         resolveRockObstacleForDuck(this, prevLaneX, prevZ, delta, time);
 
-        const pt = getActiveTrackPoint(this.position.z);
+        const pt = getActiveTrackPoint(this.position.z, _racerPtPost);
         this.position.x = pt.x + this.laneX * pt.right.x;
         const worldZ = pt.z + this.laneX * pt.right.z;
         this.mesh.position.set(this.position.x, 0, worldZ);
@@ -2263,7 +2280,7 @@ class Duck {
     }
 
     updateCelebrationPose(time) {
-        const pt = getActiveTrackPoint(this.position.z);
+        const pt = getActiveTrackPoint(this.position.z, _racerPtPost);
         this.position.x = pt.x + this.laneX * pt.right.x;
         const worldZ = pt.z + this.laneX * pt.right.z;
         this.mesh.position.set(this.position.x, 0, worldZ);
@@ -2872,10 +2889,6 @@ function getRacerBounds() {
     let minX = Infinity, maxX = -Infinity;
     let minZ = Infinity, maxZ = -Infinity;
 
-    if (RiverWorld && RiverWorld.syncDuckWakes) {
-        RiverWorld.syncDuckWakes(racers);
-    }
-
     for (let i = 0; i < racers.length; i++) {
         const p = racers[i].mesh.position;
         if (p.x < minX) minX = p.x;
@@ -2897,6 +2910,10 @@ function getRacerBounds() {
 }
 const getDuckBounds = getRacerBounds;
 
+const _fitXs = [0, 0];
+const _fitYs = [0.0, 12.2];
+const _fitZs = [0, 0];
+
 function calcFitDistanceForAngle(bounds, unitDir, lookPoint, safeFracX = 0.80, safeFracY = 0.82) {
     const fovRad = THREE.MathUtils.degToRad(camera.fov);
     const tanHalfFovY = Math.tan(fovRad / 2);
@@ -2916,17 +2933,18 @@ function calcFitDistanceForAngle(bounds, unitDir, lookPoint, safeFracX = 0.80, s
 
     const padX = 9.0;
     const padZ = 10.2;
-    const xs = [bounds.minX - padX, bounds.maxX + padX];
-    const ys = [0.0, 12.2];
-    const zs = [bounds.minZ - padZ, bounds.maxZ + padZ];
+    _fitXs[0] = bounds.minX - padX;
+    _fitXs[1] = bounds.maxX + padX;
+    _fitZs[0] = bounds.minZ - padZ;
+    _fitZs[1] = bounds.maxZ + padZ;
 
     let maxDist = 38.0;
     for (let i = 0; i < 2; i++) {
-        const qx = xs[i] - lookPoint.x;
+        const qx = _fitXs[i] - lookPoint.x;
         for (let j = 0; j < 2; j++) {
-            const qy = ys[j] - lookPoint.y;
+            const qy = _fitYs[j] - lookPoint.y;
             for (let k = 0; k < 2; k++) {
-                const qz = zs[k] - lookPoint.z;
+                const qz = _fitZs[k] - lookPoint.z;
                 const distAlongV = qx * vx + qy * vy + qz * vz;
                 const distAlongR = Math.abs(qx * rx + qy * ry + qz * rz);
                 const distAlongUp = Math.abs(qx * upX + qy * upY + qz * upZ);
@@ -2946,6 +2964,12 @@ function applyViewOffset() {
 }
 
 const winnerCamOffset = new THREE.Vector3(0, 6.0, 0);
+const _camLookPt = new THREE.Vector3();
+const _camUnitDir = new THREE.Vector3();
+const _camShowcaseTarget = new THREE.Vector3();
+const _camTempA = new THREE.Vector3();
+const _camTempB = new THREE.Vector3();
+const _WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 function updateCamera(time, delta, leadRacer) {
     if (time > camTimer + 10) { camTimer = time; camAngle = (camAngle + 1) % 3; }
@@ -2981,11 +3005,10 @@ function updateCamera(time, delta, leadRacer) {
         const flybyDuration = 4.2;
         const p = Math.min(1.0, introFlybyTimer / flybyDuration);
 
-        const lookPoint = new THREE.Vector3(bounds.centerX, 4.0, bounds.centerZ);
-        const unitDir = new THREE.Vector3(0, 0.30, 0.95).normalize();
-        const fitDist = calcFitDistanceForAngle(bounds, unitDir, lookPoint, 0.80, 0.82);
-        const showcaseTarget = new THREE.Vector3().copy(lookPoint).addScaledVector(unitDir, fitDist);
-        const showcaseLook = lookPoint;
+        _camLookPt.set(bounds.centerX, 4.0, bounds.centerZ);
+        _camUnitDir.set(0, 0.30, 0.95).normalize();
+        const fitDist = calcFitDistanceForAngle(bounds, _camUnitDir, _camLookPt, 0.80, 0.82);
+        _camShowcaseTarget.copy(_camLookPt).addScaledVector(_camUnitDir, fitDist);
 
         const leftX = bounds.minX - 9.0;
         const rightX = bounds.maxX + 9.0;
@@ -2993,8 +3016,10 @@ function updateCamera(time, delta, leadRacer) {
         if (p < 0.28) {
             const u = p / 0.28;
             const ease = u * u * (3 - 2 * u);
-            target.lerpVectors(showcaseTarget, new THREE.Vector3(leftX, 6.0, 17.5), ease);
-            look.lerpVectors(showcaseLook, new THREE.Vector3(bounds.minX + 4.0, 3.2, 0.0), ease);
+            _camTempA.set(leftX, 6.0, 17.5);
+            _camTempB.set(bounds.minX + 4.0, 3.2, 0.0);
+            target.lerpVectors(_camShowcaseTarget, _camTempA, ease);
+            look.lerpVectors(_camLookPt, _camTempB, ease);
         } else if (p < 0.72) {
             const u = (p - 0.28) / (0.72 - 0.28);
             const ease = u * u * (3 - 2 * u);
@@ -3004,8 +3029,10 @@ function updateCamera(time, delta, leadRacer) {
         } else {
             const u = (p - 0.72) / (1.0 - 0.72);
             const ease = u * u * (3 - 2 * u);
-            target.lerpVectors(new THREE.Vector3(rightX, 6.2, 17.5), showcaseTarget, ease);
-            look.lerpVectors(new THREE.Vector3(bounds.maxX, 3.2, 0.0), showcaseLook, ease);
+            _camTempA.set(rightX, 6.2, 17.5);
+            _camTempB.set(bounds.maxX, 3.2, 0.0);
+            target.lerpVectors(_camTempA, _camShowcaseTarget, ease);
+            look.lerpVectors(_camTempB, _camLookPt, ease);
         }
 
         if (p >= 1.0) {
@@ -3015,11 +3042,11 @@ function updateCamera(time, delta, leadRacer) {
         }
 
     } else if (raceState === RACE_STATE.READY || raceState === RACE_STATE.COUNTDOWN) {
-        const lookPoint = new THREE.Vector3(bounds.centerX, 4.0, bounds.centerZ);
-        const unitDir = new THREE.Vector3(0, 0.30, 0.95).normalize();
-        const fitDist = calcFitDistanceForAngle(bounds, unitDir, lookPoint, 0.80, 0.82);
-        target.copy(lookPoint).addScaledVector(unitDir, fitDist);
-        look.copy(lookPoint);
+        _camLookPt.set(bounds.centerX, 4.0, bounds.centerZ);
+        _camUnitDir.set(0, 0.30, 0.95).normalize();
+        const fitDist = calcFitDistanceForAngle(bounds, _camUnitDir, _camLookPt, 0.80, 0.82);
+        target.copy(_camLookPt).addScaledVector(_camUnitDir, fitDist);
+        look.copy(_camLookPt);
 
     } else {
         const distRemaining = CONFIG.raceDistance - leadRacer.position.z;
@@ -3031,39 +3058,32 @@ function updateCamera(time, delta, leadRacer) {
             target.set(bounds.centerX, birdsEyeHeight, bounds.centerZ - birdsEyeDistZ);
             look.set(bounds.centerX, 2.5, Math.min(CONFIG.raceDistance + 10, bounds.centerZ + 35));
         } else {
-            const leadPt = getActiveTrackPoint(leadRacer.position.z);
+            const leadPt = getActiveTrackPoint(leadRacer.position.z, _camLeadPt);
             const T = leadPt.tangent;
             const R = leadPt.right;
-            const U = new THREE.Vector3(0, 1, 0);
 
             if (camAngle === 0) {
-                const lookPoint = new THREE.Vector3(
+                _camLookPt.set(
                     bounds.centerX,
                     4.0,
                     bounds.centerZ * 0.70 + leadRacer.mesh.position.z * 0.30
                 );
-                const unitDir = new THREE.Vector3().addScaledVector(U, 0.28).addScaledVector(T, 0.96).normalize();
-                const fitDist = calcFitDistanceForAngle(bounds, unitDir, lookPoint, 0.80, 0.82);
-                target.copy(lookPoint).addScaledVector(unitDir, fitDist);
-                look.copy(lookPoint);
+                _camUnitDir.set(0, 0, 0).addScaledVector(_WORLD_UP, 0.28).addScaledVector(T, 0.96).normalize();
             } else if (camAngle === 1) {
-                const lookPoint = new THREE.Vector3(bounds.centerX, 3.5, bounds.centerZ);
-                const unitDir = new THREE.Vector3().addScaledVector(U, 0.62).addScaledVector(T, 0.78).normalize();
-                const fitDist = calcFitDistanceForAngle(bounds, unitDir, lookPoint, 0.80, 0.82);
-                target.copy(lookPoint).addScaledVector(unitDir, fitDist);
-                look.copy(lookPoint);
+                _camLookPt.set(bounds.centerX, 3.5, bounds.centerZ);
+                _camUnitDir.set(0, 0, 0).addScaledVector(_WORLD_UP, 0.62).addScaledVector(T, 0.78).normalize();
             } else {
-                const lookPoint = new THREE.Vector3(bounds.centerX - 2.0 * R.x, 4.0, bounds.centerZ - 2.0 * R.z);
-                const unitDir = new THREE.Vector3().addScaledVector(R, 0.44).addScaledVector(U, 0.38).addScaledVector(T, 0.81).normalize();
-                const fitDist = calcFitDistanceForAngle(bounds, unitDir, lookPoint, 0.80, 0.82);
-                target.copy(lookPoint).addScaledVector(unitDir, fitDist);
-                look.copy(lookPoint);
+                _camLookPt.set(bounds.centerX - 2.0 * R.x, 4.0, bounds.centerZ - 2.0 * R.z);
+                _camUnitDir.set(0, 0, 0).addScaledVector(R, 0.44).addScaledVector(_WORLD_UP, 0.38).addScaledVector(T, 0.81).normalize();
             }
+            const fitDist = calcFitDistanceForAngle(bounds, _camUnitDir, _camLookPt, 0.80, 0.82);
+            target.copy(_camLookPt).addScaledVector(_camUnitDir, fitDist);
+            look.copy(_camLookPt);
         }
     }
 
     // Riverbank siding clearance guard: ensure side-pan camera clears taller 17.4m sidings & 28m bunting
-    const camTrackPt = getActiveTrackPoint(target.z);
+    const camTrackPt = getActiveTrackPoint(target.z, _camGuardPt);
     const camLatOffset = Math.abs((target.x - camTrackPt.x) * camTrackPt.right.x + (target.z - camTrackPt.z) * camTrackPt.right.z);
     if (camLatOffset > 54 && target.y < 32.0) {
         target.y = 32.0;
@@ -3158,10 +3178,6 @@ function animate() {
     updateFireworks();
     updateAmbientPigeons(deltaReal, time);
 
-    if (RiverWorld && RiverWorld.syncDuckWakes) {
-        RiverWorld.syncDuckWakes(racers);
-    }
-
     for (let i = 0; i < racers.length; i++) {
         const d = racers[i];
         d.update(delta, time);
@@ -3183,9 +3199,6 @@ function animate() {
     if (raceState === RACE_STATE.RACING) {
         const sepX = 11.4;
         const sepZ = 14.0;
-        if (RiverWorld && RiverWorld.syncDuckWakes) {
-        RiverWorld.syncDuckWakes(racers);
-    }
 
     for (let i = 0; i < racers.length; i++) {
             for (let j = i + 1; j < racers.length; j++) {
@@ -3229,10 +3242,6 @@ function animate() {
         let anyFinished = false;
         let allFinished = true;
         let trueWinner = racers[0];
-
-        if (RiverWorld && RiverWorld.syncDuckWakes) {
-        RiverWorld.syncDuckWakes(racers);
-    }
 
     for (let i = 0; i < racers.length; i++) {
             const d = racers[i];
@@ -3385,6 +3394,10 @@ function animate() {
         }
     }
 
+    if (RiverWorld && RiverWorld.syncDuckWakes) {
+        RiverWorld.syncDuckWakes(racers);
+    }
+
     const leadRacer = racers[0];
     if (leadRacer) {
         updateCamera(time, deltaReal, leadRacer);
@@ -3403,6 +3416,7 @@ window.addEventListener('resize', () => {
     applyViewOffset();
     camera.fov = 46;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     if (RiverWorld && RiverWorld.resizeReflections) RiverWorld.resizeReflections(window.innerWidth, window.innerHeight);
     resizeCanvas();

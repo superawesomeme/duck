@@ -17,42 +17,35 @@
     let ledgerStatus = 'none'; // 'none' | 'saved' | 'saving' | 'pending' | 'error'
     let hasLedgerEverBeenCreated = false;
 
-    // Lane colours matching 3D scene (Red, Orange, Yellow, Green, Blue, Purple, Grey, White Ducks)
-    const LANE_COLORS = [
-        0xF42941, // Red
-        0xE9862A, // Orange
-        0xF0F136, // Yellow
-        0x50C878, // Green
-        0x00A8FF, // Blue
-        0x9C27B0, // Purple
-        0x607D8B, // Grey
-        0xF3F5F7  // White
-    ];
+    let editingRaceIndex = null;
+    let dragSourceIndex = null;
+
+    // Lane colours matching 3D scene (from data.js COLORS)
+    const FALLBACK_COLORS = [0xF42941, 0xE9862A, 0xF0F136, 0x50C878, 0x00A8FF, 0x9C27B0, 0x607D8B, 0xF3F5F7];
 
     function getLaneColor(idx) {
-        const c = LANE_COLORS[idx] || 0xFFFFFF;
+        const palette = (typeof COLORS !== 'undefined' && Array.isArray(COLORS)) ? COLORS : FALLBACK_COLORS;
+        const c = palette[idx] !== undefined ? palette[idx] : 0xFFFFFF;
         const r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
         const txt = (((r * 299) + (g * 587) + (b * 114)) / 1000) >= 128 ? '#000' : '#fff';
         return { hex: '#' + c.toString(16).padStart(6, '0'), text: txt };
+    }
+
+    function escapeHtml(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     // ============================================
     // ROSTER MANAGEMENT
     // ============================================
     function loadRosters() {
-        const raw = localStorage.getItem('quackyRaceData_v2');
-        if (raw) {
-            try {
-                const parsed = JSON.parse(raw);
-                const customRaces = Array.isArray(parsed) ? parsed.filter(r => r.id && String(r.id).startsWith('custom_')) : [];
-                if (typeof DEFAULT_RACES !== 'undefined') {
-                    storedRaces = JSON.parse(JSON.stringify(DEFAULT_RACES)).concat(customRaces);
-                } else {
-                    storedRaces = parsed;
-                }
-            } catch (e) {
-                storedRaces = (typeof DEFAULT_RACES !== 'undefined') ? JSON.parse(JSON.stringify(DEFAULT_RACES)) : [];
-            }
+        if (typeof loadStoredRaces === 'function') {
+            storedRaces = loadStoredRaces();
         } else if (typeof DEFAULT_RACES !== 'undefined') {
             storedRaces = JSON.parse(JSON.stringify(DEFAULT_RACES));
         } else {
@@ -61,7 +54,49 @@
     }
 
     function saveRosters() {
-        localStorage.setItem('quackyRaceData_v2', JSON.stringify(storedRaces));
+        if (typeof saveStoredRaces === 'function') {
+            saveStoredRaces(storedRaces);
+        } else {
+            localStorage.setItem('quackyRaceData_v2', JSON.stringify(storedRaces));
+        }
+    }
+
+    function syncRostersAfterChange(activeRaceId) {
+        if (activeRaceId) {
+            const foundIdx = storedRaces.findIndex(r => r.id === activeRaceId);
+            if (foundIdx !== -1) {
+                session.currentRaceIndex = foundIdx;
+            }
+        }
+        if (storedRaces.length === 0) {
+            session.currentRaceIndex = 0;
+        } else if (session.currentRaceIndex >= storedRaces.length || session.currentRaceIndex < 0) {
+            session.currentRaceIndex = Math.max(0, Math.min(session.currentRaceIndex, storedRaces.length - 1));
+        }
+        saveRosters();
+        saveSessionData(session);
+        broadcastChannel.postMessage({ type: 'ROSTER_UPDATED' });
+        renderAll();
+    }
+
+    function reorderRace(fromIdx, toIdx) {
+        if (
+            fromIdx === null || toIdx === null ||
+            fromIdx === toIdx ||
+            fromIdx < 0 || fromIdx >= storedRaces.length ||
+            toIdx < 0 || toIdx >= storedRaces.length
+        ) {
+            return;
+        }
+        const activeRaceId = storedRaces[session.currentRaceIndex]?.id;
+        const editingRaceId = (editingRaceIndex !== null) ? storedRaces[editingRaceIndex]?.id : null;
+        const [moved] = storedRaces.splice(fromIdx, 1);
+        storedRaces.splice(toIdx, 0, moved);
+        if (editingRaceId) {
+            const newEditIdx = storedRaces.findIndex(r => r.id === editingRaceId);
+            editingRaceIndex = newEditIdx !== -1 ? newEditIdx : null;
+        }
+        syncRostersAfterChange(activeRaceId);
     }
 
     // ============================================
@@ -134,6 +169,9 @@
     window.addEventListener('storage', (e) => {
         if (e.key === 'quackySession_v1') {
             session = loadSessionData();
+            renderAll();
+        } else if (e.key === 'quackyRaceData_v2') {
+            loadRosters();
             renderAll();
         }
     });
@@ -312,8 +350,8 @@
                 </td>
                 <td>
                     <div class="racer-cell">
-                        <span class="racer-name">${name}</span>
-                        <span class="racer-monster">${mType}</span>
+                        <span class="racer-name">${escapeHtml(name)}</span>
+                        <span class="racer-monster">${escapeHtml(mType)}</span>
                     </div>
                 </td>
                 <td>
@@ -484,11 +522,11 @@
             const tr = document.createElement('tr');
             tr.innerHTML = `
                 <td><strong>#${r.raceNumber}</strong></td>
-                <td>${r.raceName}</td>
+                <td>${escapeHtml(r.raceName)}</td>
                 <td><small style="color: #bbb;">[${ticketsBreakdown}]</small></td>
                 <td><strong>${r.totalTickets}</strong></td>
                 <td>£${(r.grossPot || 0).toFixed(2)}</td>
-                <td><span style="color: var(--broadcast-ecto); font-weight: bold;">#${r.winnerId + 1} ${r.winnerName}</span></td>
+                <td><span style="color: var(--broadcast-ecto); font-weight: bold;">#${r.winnerId + 1} ${escapeHtml(r.winnerName)}</span></td>
                 <td>${r.winningTickets}</td>
                 <td>£${(r.dividendPerTicket || 0).toFixed(2)}</td>
                 <td>£${(r.totalPaidOut || 0).toFixed(2)}</td>
@@ -598,89 +636,85 @@
         if (!container) return;
         container.innerHTML = '';
 
+        const types = (typeof DUCK_TYPES !== 'undefined') ? DUCK_TYPES : [];
+        const canDelete = storedRaces.length > 1;
+
         storedRaces.forEach((race, idx) => {
             const card = document.createElement('div');
             card.className = 'roster-card';
+            card.dataset.idx = idx;
+            card.draggable = (editingRaceIndex === null);
 
             const isCustom = race.id && String(race.id).startsWith('custom_');
             const racerNames = race.racers || race.ducks || [];
 
-            const racersListHtml = racerNames.map((name, i) => {
-                const col = getLaneColor(i);
-                return `<li><span style="display:inline-block;width:12px;height:12px;background:${col.hex};border-radius:2px;vertical-align:middle;margin-right:6px;"></span>#${i + 1} ${name}</li>`;
-            }).join('');
+            if (editingRaceIndex === idx) {
+                card.classList.add('is-editing');
+                const editInputsHtml = Array.from({ length: 8 }, (_, i) => {
+                    const col = getLaneColor(i);
+                    const mType = types[i] || `Duck ${i + 1}`;
+                    return `
+                        <div class="roster-edit-row">
+                            <span class="lane-badge" style="background:${col.hex}; color:${col.text};">${i + 1}</span>
+                            <input type="text" class="roster-edit-racer" data-lane="${i}" value="${escapeHtml(racerNames[i] || '')}" placeholder="Lane #${i + 1} (${escapeHtml(mType)})" required>
+                        </div>
+                    `;
+                }).join('');
 
-            const exportBtnHtml = isCustom
-                ? `<button class="btn-export-race" data-idx="${idx}">EXPORT EVENT</button>`
-                : '';
-            const deleteBtnHtml = isCustom
-                ? `<button class="btn-delete-race" data-idx="${idx}">DELETE</button>`
-                : '';
+                card.innerHTML = `
+                    <div class="roster-card-header">
+                        <div class="roster-header-left">
+                            <span class="roster-title">EDIT RACE #${idx + 1}</span>
+                        </div>
+                        <div class="roster-header-right">
+                            <span class="roster-tag ${isCustom ? 'custom' : ''}">${isCustom ? 'CUSTOM' : 'DEFAULT'}</span>
+                        </div>
+                    </div>
+                    <div class="roster-edit-body">
+                        <input type="text" class="roster-edit-title" value="${escapeHtml(race.name)}" placeholder="Event Name" aria-label="Event Name" required>
+                        <div class="roster-edit-racers">
+                            ${editInputsHtml}
+                        </div>
+                    </div>
+                    <div class="roster-actions">
+                        <button type="button" class="btn-cancel-edit" data-idx="${idx}">CANCEL</button>
+                        <button type="button" class="btn-save-edit" data-idx="${idx}">SAVE</button>
+                    </div>
+                `;
+            } else {
+                const racersListHtml = racerNames.map((name, i) => {
+                    const col = getLaneColor(i);
+                    return `<li><span style="display:inline-block;width:12px;height:12px;background:${col.hex};border-radius:2px;vertical-align:middle;margin-right:6px;"></span>#${i + 1} ${escapeHtml(name)}</li>`;
+                }).join('');
 
-            card.innerHTML = `
-                <div class="roster-card-header">
-                    <span class="roster-title">${idx + 1}. ${race.name}</span>
-                    <span class="roster-tag ${isCustom ? 'custom' : ''}">${isCustom ? 'CUSTOM' : 'DEFAULT'}</span>
-                </div>
-                <ul class="roster-racers">
-                    ${racersListHtml}
-                </ul>
-                <div class="roster-actions">
-                    ${exportBtnHtml}
-                    ${deleteBtnHtml}
-                </div>
-            `;
+                const exportBtnHtml = isCustom
+                    ? `<button type="button" class="btn-export-race" data-idx="${idx}">EXPORT EVENT</button>`
+                    : '';
+
+                card.innerHTML = `
+                    <div class="roster-card-header">
+                        <div class="roster-header-left">
+                            <span class="roster-drag-handle" title="Drag to reorder" aria-hidden="true">⋮⋮</span>
+                            <span class="roster-title">${idx + 1}. ${escapeHtml(race.name)}</span>
+                        </div>
+                        <div class="roster-header-right">
+                            <button type="button" class="btn-reorder-race btn-move-up" data-idx="${idx}" title="Move up" aria-label="Move race up" ${idx === 0 ? 'disabled' : ''}>▲</button>
+                            <button type="button" class="btn-reorder-race btn-move-down" data-idx="${idx}" title="Move down" aria-label="Move race down" ${idx === storedRaces.length - 1 ? 'disabled' : ''}>▼</button>
+                            <span class="roster-tag ${isCustom ? 'custom' : ''}">${isCustom ? 'CUSTOM' : 'DEFAULT'}</span>
+                        </div>
+                    </div>
+                    <ul class="roster-racers">
+                        ${racersListHtml}
+                    </ul>
+                    <div class="roster-actions">
+                        <button type="button" class="btn-edit-race" data-idx="${idx}">EDIT</button>
+                        ${exportBtnHtml}
+                        <button type="button" class="btn-delete-race" data-idx="${idx}" ${canDelete ? '' : 'disabled title="At least one race is required"'}>DELETE</button>
+                    </div>
+                `;
+            }
+
             container.appendChild(card);
-        });
-
-        // Bind export event buttons for custom races
-        container.querySelectorAll('.btn-export-race').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const idx = parseInt(e.target.dataset.idx, 10);
-                const targetRace = storedRaces[idx];
-                if (!targetRace) return;
-
-                const exportObj = {
-                    version: "1.0",
-                    id: targetRace.id,
-                    name: targetRace.name,
-                    trackCurve: targetRace.trackCurve || 'picket_piece',
-                    racers: targetRace.racers || targetRace.ducks || []
-                };
-
-                const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                const safeName = (targetRace.name || 'race').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-                a.download = `quacky-event-${safeName}.json`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-            });
-        });
-
-        // Bind delete buttons
-        container.querySelectorAll('.btn-delete-race').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const idx = parseInt(e.target.dataset.idx, 10);
-                const targetRace = storedRaces[idx];
-                if (!targetRace) return;
-
-                if (confirm(`Delete custom race "${targetRace.name}"?`)) {
-                    storedRaces.splice(idx, 1);
-                    saveRosters();
-
-                    if (session.currentRaceIndex >= storedRaces.length) {
-                        session.currentRaceIndex = 0;
-                        saveSessionData(session);
-                    }
-
-                    broadcastChannel.postMessage({ type: 'ROSTER_UPDATED' });
-                    renderAll();
-                }
-            });
         });
     }
 
@@ -706,6 +740,164 @@
 
     function initManageRaces() {
         initRacerInputGrid();
+
+        const rosterList = document.getElementById('roster-list');
+        if (rosterList) {
+            rosterList.addEventListener('click', (e) => {
+                const btn = e.target.closest('button');
+                if (!btn) return;
+                const idx = parseInt(btn.dataset.idx, 10);
+                if (Number.isNaN(idx) || !storedRaces[idx]) return;
+
+                if (btn.classList.contains('btn-edit-race')) {
+                    editingRaceIndex = idx;
+                    renderRosterList();
+                    const titleInp = rosterList.querySelector('.roster-card.is-editing .roster-edit-title');
+                    if (titleInp) {
+                        titleInp.focus();
+                        titleInp.select();
+                    }
+                } else if (btn.classList.contains('btn-cancel-edit')) {
+                    editingRaceIndex = null;
+                    renderRosterList();
+                } else if (btn.classList.contains('btn-save-edit')) {
+                    const card = btn.closest('.roster-card');
+                    const titleInp = card?.querySelector('.roster-edit-title');
+                    const newName = titleInp ? titleInp.value.trim() : '';
+                    if (!newName) {
+                        if (titleInp) titleInp.focus();
+                        return;
+                    }
+                    const names = [];
+                    for (let i = 0; i < 8; i++) {
+                        const rInp = card.querySelector(`.roster-edit-racer[data-lane="${i}"]`);
+                        const val = rInp ? rInp.value.trim() : '';
+                        names.push(val || `Duck ${i + 1}`);
+                    }
+                    const targetRace = storedRaces[idx];
+                    targetRace.name = newName;
+                    targetRace.racers = names;
+                    targetRace.ducks = [...names];
+                    editingRaceIndex = null;
+                    syncRostersAfterChange(storedRaces[session.currentRaceIndex]?.id);
+                } else if (btn.classList.contains('btn-move-up')) {
+                    reorderRace(idx, idx - 1);
+                } else if (btn.classList.contains('btn-move-down')) {
+                    reorderRace(idx, idx + 1);
+                } else if (btn.classList.contains('btn-export-race')) {
+                    const targetRace = storedRaces[idx];
+                    const exportObj = {
+                        version: "1.0",
+                        id: targetRace.id,
+                        name: targetRace.name,
+                        trackCurve: targetRace.trackCurve || 'picket_piece',
+                        racers: targetRace.racers || targetRace.ducks || []
+                    };
+                    const blob = new Blob([JSON.stringify(exportObj, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    const safeName = (targetRace.name || 'race').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+                    a.download = `quacky-event-${safeName}.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                } else if (btn.classList.contains('btn-delete-race')) {
+                    if (storedRaces.length <= 1) return;
+                    const targetRace = storedRaces[idx];
+                    if (confirm(`Delete race "${targetRace.name}"?`)) {
+                        let activeRaceId = storedRaces[session.currentRaceIndex]?.id || null;
+                        if (session.currentRaceIndex === idx) {
+                            activeRaceId = null;
+                            session.currentRaceIndex = Math.max(0, Math.min(session.currentRaceIndex, storedRaces.length - 2));
+                        }
+                        if (editingRaceIndex === idx) {
+                            editingRaceIndex = null;
+                        } else if (editingRaceIndex !== null && editingRaceIndex > idx) {
+                            editingRaceIndex--;
+                        }
+                        storedRaces.splice(idx, 1);
+                        syncRostersAfterChange(activeRaceId);
+                    }
+                }
+            });
+
+            rosterList.addEventListener('keydown', (e) => {
+                const card = e.target.closest('.roster-card.is-editing');
+                if (!card) return;
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    card.querySelector('.btn-save-edit')?.click();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    card.querySelector('.btn-cancel-edit')?.click();
+                }
+            });
+
+            rosterList.addEventListener('dragstart', (e) => {
+                if (editingRaceIndex !== null) {
+                    e.preventDefault();
+                    return;
+                }
+                const card = e.target.closest('.roster-card');
+                if (!card) return;
+                dragSourceIndex = parseInt(card.dataset.idx, 10);
+                if (Number.isNaN(dragSourceIndex)) {
+                    dragSourceIndex = null;
+                    return;
+                }
+                if (e.dataTransfer) {
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', String(dragSourceIndex));
+                }
+                card.classList.add('dragging');
+            });
+
+            rosterList.addEventListener('dragover', (e) => {
+                if (editingRaceIndex !== null || dragSourceIndex === null) return;
+                const card = e.target.closest('.roster-card');
+                if (!card) return;
+                e.preventDefault();
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+                const targetIdx = parseInt(card.dataset.idx, 10);
+                rosterList.querySelectorAll('.roster-card.drag-over').forEach(el => {
+                    if (el !== card) el.classList.remove('drag-over');
+                });
+                if (!Number.isNaN(targetIdx) && targetIdx !== dragSourceIndex) {
+                    card.classList.add('drag-over');
+                }
+            });
+
+            rosterList.addEventListener('dragleave', (e) => {
+                const card = e.target.closest('.roster-card');
+                if (!card) return;
+                if (!card.contains(e.relatedTarget)) {
+                    card.classList.remove('drag-over');
+                }
+            });
+
+            rosterList.addEventListener('drop', (e) => {
+                if (editingRaceIndex !== null || dragSourceIndex === null) return;
+                const card = e.target.closest('.roster-card');
+                if (!card) return;
+                e.preventDefault();
+                card.classList.remove('drag-over');
+                const targetIdx = parseInt(card.dataset.idx, 10);
+                const fromIdx = dragSourceIndex;
+                dragSourceIndex = null;
+                if (!Number.isNaN(targetIdx) && targetIdx !== fromIdx) {
+                    reorderRace(fromIdx, targetIdx);
+                }
+            });
+
+            rosterList.addEventListener('dragend', () => {
+                dragSourceIndex = null;
+                rosterList.querySelectorAll('.roster-card.dragging, .roster-card.drag-over').forEach(el => {
+                    el.classList.remove('dragging', 'drag-over');
+                });
+            });
+        }
 
         // Import Event handler
         const importEventBtn = document.getElementById('import-event-btn');
@@ -815,7 +1007,8 @@
         const resetBtn = document.getElementById('reset-rosters-btn');
         if (resetBtn) {
             resetBtn.addEventListener('click', () => {
-                if (confirm("Reset all race rosters back to default Quacky Races? This will delete all custom events.")) {
+                if (confirm("Reset all race rosters back to default Quacky Races? This will restore all default races, remove custom events, and reset race order.")) {
+                    editingRaceIndex = null;
                     localStorage.removeItem('quackyRaceData_v2');
                     loadRosters();
                     if (session.currentRaceIndex >= storedRaces.length) {

@@ -444,6 +444,85 @@ async function runTests() {
             throw new Error('Custom race should have EXPORT EVENT button');
         }
 
+        // TEST 9b: Manage Races Edit, Reorder & Delete (for all races)
+        console.log('\n--- Checking Requirement 9b: Manage Races Edit, Reorder & Delete ---');
+        const rosterCrudTest = await page.evaluate(`
+            (() => {
+                window.confirm = () => true;
+                window.alert = () => {};
+
+                // 1. Edit first race (a default race)
+                const editBtn0 = document.querySelector('.btn-edit-race[data-idx="0"]');
+                if (!editBtn0) throw new Error('Missing edit button on race 0');
+                editBtn0.click();
+
+                const titleInp = document.querySelector('.roster-card.is-editing .roster-edit-title');
+                const racer0Inp = document.querySelector('.roster-card.is-editing .roster-edit-racer[data-lane="0"]');
+                if (!titleInp || !racer0Inp) throw new Error('Edit inputs did not render');
+                titleInp.value = 'Edited Paddle Cup';
+                racer0Inp.value = 'Captain Quack Edit';
+                document.querySelector('.roster-card.is-editing .btn-save-edit').click();
+
+                const savedAfterEdit = JSON.parse(localStorage.getItem('quackyRaceData_v2'));
+                const editedName = savedAfterEdit[0]?.name;
+                const editedRacer0 = savedAfterEdit[0]?.racers?.[0];
+
+                // 2. Reorder: currentRaceIndex is 1 from TEST 8; move index 1 up to index 0
+                const beforeOrderSession = JSON.parse(localStorage.getItem('quackySession_v1'));
+                const activeRaceNameBefore = savedAfterEdit[beforeOrderSession.currentRaceIndex]?.name;
+                document.querySelector('.btn-move-up[data-idx="1"]').click();
+                const savedAfterMoveUp = JSON.parse(localStorage.getItem('quackyRaceData_v2'));
+                const afterUpSession = JSON.parse(localStorage.getItem('quackySession_v1'));
+                const activeRaceNameAfterUp = savedAfterMoveUp[afterUpSession.currentRaceIndex]?.name;
+
+                // Move index 0 back down to index 1
+                document.querySelector('.btn-move-down[data-idx="0"]').click();
+                const savedAfterMoveDown = JSON.parse(localStorage.getItem('quackyRaceData_v2'));
+
+                // 3. Delete a default race and verify persistence
+                const countBeforeDelete = savedAfterMoveDown.length;
+                document.querySelector('.btn-delete-race[data-idx="0"]').click();
+                const savedAfterDelete = JSON.parse(localStorage.getItem('quackyRaceData_v2'));
+
+                // 4. Delete until 1 race remains and verify delete button disables
+                while (document.querySelectorAll('#roster-list .roster-card').length > 1) {
+                    document.querySelector('.btn-delete-race[data-idx="0"]').click();
+                }
+                const lastDeleteDisabled = document.querySelector('.btn-delete-race[data-idx="0"]')?.disabled;
+
+                // Reset back to defaults for remaining tests
+                document.getElementById('reset-rosters-btn').click();
+
+                return {
+                    editedName,
+                    editedRacer0,
+                    activeRaceNameBefore,
+                    activeRaceNameAfterUp,
+                    movedUpTopName: savedAfterMoveUp[0]?.name,
+                    movedBackSecondName: savedAfterMoveDown[1]?.name,
+                    countBeforeDelete,
+                    countAfterDelete: savedAfterDelete.length,
+                    lastDeleteDisabled
+                };
+            })()
+        `);
+        console.log('Roster CRUD result:', rosterCrudTest);
+        if (rosterCrudTest.editedName !== 'Edited Paddle Cup' || rosterCrudTest.editedRacer0 !== 'Captain Quack Edit') {
+            throw new Error('Race edit did not persist properly');
+        }
+        if (rosterCrudTest.activeRaceNameBefore !== rosterCrudTest.activeRaceNameAfterUp) {
+            throw new Error('Active race index did not follow reordered race');
+        }
+        if (rosterCrudTest.movedUpTopName !== rosterCrudTest.activeRaceNameBefore || rosterCrudTest.movedBackSecondName !== rosterCrudTest.activeRaceNameBefore) {
+            throw new Error('Reorder up/down did not update race order as expected');
+        }
+        if (rosterCrudTest.countAfterDelete !== rosterCrudTest.countBeforeDelete - 1) {
+            throw new Error('Delete race did not remove race from quackyRaceData_v2');
+        }
+        if (!rosterCrudTest.lastDeleteDisabled) {
+            throw new Error('Delete button should be disabled when only 1 race remains');
+        }
+
         // TEST 10: XLSX Workbook structure verification
         console.log('\n--- Checking XLSX Workbook generation ---');
         const xlsxTest = await page.evaluate(`
