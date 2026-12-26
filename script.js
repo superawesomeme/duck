@@ -211,6 +211,7 @@ let raceEnded = false;
 let firstFinishTriggered = false;
 let winnerFinishTime = 0;
 let countdownTimerId = null;
+let countdownAnimId = null;
 
 // Intro flyby state
 let introFlybyTimer = 0;
@@ -1239,11 +1240,7 @@ function checkHazardCollisions(time) {
                 }
             }
         } else if (hazard.type === 'reed') {
-            if (RiverWorld && RiverWorld.syncDuckWakes) {
-        RiverWorld.syncDuckWakes(racers);
-    }
-
-    for (let i = 0; i < racers.length; i++) {
+            for (let i = 0; i < racers.length; i++) {
                 const racer = racers[i];
                 if (racer.finished || hazard.hitRacers.has(racer.id)) continue;
 
@@ -1260,13 +1257,60 @@ function checkHazardCollisions(time) {
                     if (RiverWorld.waterFX) {
                         RiverWorld.waterFX.spawnSplashBurst(racer.position.x, racer.mesh.position.z, 10, 0.95);
                     }
-                    // Bend & part reeds outward from the duck's wake
+
+                    // Directional bow-wake parting in reed-local XZ coordinates
+                    const pt = getActiveTrackPoint(racer.position.z, _racerPtPost);
+                    const fwdWX = pt.tangent.x;
+                    const fwdWZ = pt.tangent.z;
+                    const relWX = racer.mesh.position.x - hazard.worldX;
+                    const relWZ = racer.mesh.position.z - hazard.worldZ;
+
+                    const rotY = hazard.mesh.rotation.y || 0;
+                    const cosR = Math.cos(rotY);
+                    const sinR = Math.sin(rotY);
+                    const invScale = 1.0 / (hazard.mesh.scale.x || 1.0);
+
+                    const fwdLX = fwdWX * cosR - fwdWZ * sinR;
+                    const fwdLZ = fwdWX * sinR + fwdWZ * cosR;
+                    const rightLX = -fwdLZ;
+                    const rightLZ = fwdLX;
+                    const duckLX = (relWX * cosR - relWZ * sinR) * invScale;
+                    const duckLZ = (relWX * sinR + relWZ * cosR) * invScale;
+                    const spd = Math.max(12, racer.currentSpeed || racer.baseSpeed || 22);
+
                     for (let s = 0; s < hazard.stalks.length; s++) {
                         const st = hazard.stalks[s];
                         const p = st.pivot.position;
-                        const ang = Math.atan2(p.z, p.x);
-                        st.bendX = Math.sin(ang) * (0.95 + Math.random() * 0.40);
-                        st.bendZ = -Math.cos(ang) * (0.95 + Math.random() * 0.40);
+                        const vx = p.x - duckLX;
+                        const vz = p.z - duckLZ;
+                        const along = vx * fwdLX + vz * fwdLZ;
+                        const side = vx * rightLX + vz * rightLZ;
+
+                        const proximity = Math.exp(-(side * side) / 7.5);
+                        const sideSign = (Math.abs(side) > 0.25) ? Math.sign(side) : ((s % 2 === 0) ? 1 : -1);
+                        const fwdWeight = 0.72 * proximity + 0.18;
+                        const sideWeight = (0.65 * proximity + 0.15) * sideSign * Math.min(1.0, Math.abs(side) * 0.45 + 0.35);
+
+                        const pushX = fwdLX * fwdWeight + rightLX * sideWeight;
+                        const pushZ = fwdLZ * fwdWeight + rightLZ * sideWeight;
+
+                        let rotX = pushZ * 0.65;
+                        let rotZ = -pushX * 0.65;
+                        const mag = Math.hypot(rotX, rotZ);
+                        if (mag > 0.68) {
+                            const clampScale = 0.68 / mag;
+                            rotX *= clampScale;
+                            rotZ *= clampScale;
+                        }
+
+                        st.targetX = (st.targetX || 0) * 0.35 + rotX;
+                        st.targetZ = (st.targetZ || 0) * 0.35 + rotZ;
+                        st.bendX = st.targetX;
+                        st.bendZ = st.targetZ;
+                        st.impactDelay = THREE.MathUtils.clamp((along + 3.2) / (spd * 0.65), 0, 0.22);
+                        const kick = 4.2 + (s % 3) * 0.5;
+                        st.pendingVelX = rotX * kick;
+                        st.pendingVelZ = rotZ * kick;
                     }
                 }
             }
@@ -1292,10 +1336,6 @@ function checkFishCollisions(time) {
         const fx = tr.fwdX || 0;
         const fy = tr.fwdY || 0;
         const fz = tr.fwdZ || 1;
-
-        if (RiverWorld && RiverWorld.syncDuckWakes) {
-        RiverWorld.syncDuckWakes(racers);
-    }
 
     for (let i = 0; i < racers.length; i++) {
             const racer = racers[i];
@@ -1386,12 +1426,56 @@ function updateHazardAnimations(delta, time) {
                 const recAlpha = 1.0 - Math.exp(-0.70 * delta);
                 hazard.bendFactor = THREE.MathUtils.lerp(hazard.bendFactor, hazard.settledBend, recAlpha);
             }
-            const breeze = Math.sin(time * 1.8 + h * 0.9) * 0.07 * (1.0 - 0.55 * hazard.bendFactor);
+
+            const dt = Math.min(delta, 0.05);
+            const wind = (typeof AtmosphereEngine !== 'undefined' && AtmosphereEngine.weatherState)
+                ? (0.45 + AtmosphereEngine.weatherState.wind * 1.15)
+                : 1.0;
+            const breezeAmp = 0.065 * wind * (1.0 - 0.45 * hazard.bendFactor);
+            const isIdleZero = (hazard.squashPhase === 'idle' && hazard.bendFactor === 0);
+
             for (let s = 0; s < hazard.stalks.length; s++) {
                 const st = hazard.stalks[s];
-                st.pivot.rotation.x = st.baseLeanX + (st.bendX || 0) * hazard.bendFactor + breeze * Math.cos(st.phase);
-                st.pivot.rotation.z = st.baseLeanZ + (st.bendZ || 0) * hazard.bendFactor + breeze * Math.sin(st.phase);
-                st.pivot.scale.y = 1.0 - hazard.bendFactor * 0.14;
+                if (isIdleZero) {
+                    st.targetX = 0; st.targetZ = 0;
+                    st.curX = 0; st.curZ = 0;
+                    st.velX = 0; st.velZ = 0;
+                    st.impactDelay = 0;
+                    st.pendingVelX = 0; st.pendingVelZ = 0;
+                } else {
+                    if (st.impactDelay > 0) {
+                        st.impactDelay -= dt;
+                        if (st.impactDelay <= 0) {
+                            st.impactDelay = 0;
+                            st.velX += st.pendingVelX || 0;
+                            st.velZ += st.pendingVelZ || 0;
+                            st.pendingVelX = 0;
+                            st.pendingVelZ = 0;
+                        }
+                    }
+                    const restX = (st.targetX || st.bendX || 0) * hazard.bendFactor;
+                    const restZ = (st.targetZ || st.bendZ || 0) * hazard.bendFactor;
+                    const k = st.stiffness || 28;
+                    const c = st.damping || 4.2;
+                    const ax = (restX - st.curX) * k - st.velX * c;
+                    const az = (restZ - st.curZ) * k - st.velZ * c;
+                    st.velX += ax * dt;
+                    st.velZ += az * dt;
+                    st.curX += st.velX * dt;
+                    st.curZ += st.velZ * dt;
+                }
+
+                const breezeX = Math.sin(time * 1.85 + h * 0.9 + st.phase) * breezeAmp;
+                const breezeZ = Math.cos(time * 1.45 + h * 0.7 + st.phase * 1.3) * breezeAmp;
+
+                st.pivot.rotation.x = st.baseLeanX + st.curX + breezeX;
+                st.pivot.rotation.z = st.baseLeanZ + st.curZ + breezeZ;
+                st.pivot.scale.y = 1.0;
+
+                if (st.upperPivot) {
+                    st.upperPivot.rotation.x = st.upperBaseX + st.curX * 0.82 - st.velX * 0.042 + breezeX * 1.6;
+                    st.upperPivot.rotation.z = st.upperBaseZ + st.curZ * 0.82 - st.velZ * 0.042 + breezeZ * 1.6;
+                }
             }
         }
     }
@@ -2026,8 +2110,8 @@ class Duck {
         ctx.textBaseline = "middle";
         ctx.shadowColor = "rgba(0,0,0,0.85)";
         ctx.shadowBlur = 5;
-        ctx.font = "bold 84px 'Rajdhani'";
-        ctx.fillText(`${this.id + 1}`, 104, h / 2 + 1);
+        ctx.font = "italic bold 84px 'Rajdhani', sans-serif";
+        ctx.fillText(`${this.id + 1}`, 102, h / 2 + 1);
 
         const tex = new THREE.CanvasTexture(cvs);
         tex.colorSpace = THREE.SRGBColorSpace;
@@ -2730,10 +2814,17 @@ function runCountdownSequence() {
         clearInterval(countdownTimerId);
         countdownTimerId = null;
     }
+    if (countdownAnimId) {
+        cancelAnimationFrame(countdownAnimId);
+        countdownAnimId = null;
+    }
 
     const cd = document.getElementById('countdown-overlay');
     cd.innerHTML = '';
     cd.style.display = 'flex';
+    cd.style.opacity = '1';
+    cd.style.transform = 'scale(1)';
+    cd.style.transition = '';
 
     sfxStart.currentTime = 0;
     sfxStart.volume = 1.0 * currentAnnouncerVolumeFactor;
@@ -2741,46 +2832,203 @@ function runCountdownSequence() {
         sfxStart.play().catch(() => {});
     }
 
-    let count = 3;
-    const showNum = (num, color) => {
-        cd.innerHTML = `<div style="
-            background: rgba(8, 28, 48, 0.92);
-            padding: 18px 64px;
-            transform: skewX(-12deg);
-            border-left: 10px solid #ffd426;
-            border-right: 4px solid #00c2e0;
-            display: inline-block;
-            box-shadow: 0 12px 38px rgba(4,18,34,0.65), 0 0 28px rgba(255, 212, 38, 0.4);
-        ">
-            <span style="
-                font-family: 'Fredoka', 'Rajdhani', sans-serif;
-                font-size: 190px;
-                font-weight: 700;
-                line-height: 1;
-                color: ${color};
-                display: block;
-                transform: skewX(12deg);
-                text-shadow: 0 4px 18px rgba(0,0,0,0.65);
-            ">${num}</span>
-        </div>`;
+    const canvas = document.createElement('canvas');
+    canvas.id = 'countdown-led-canvas';
+    cd.appendChild(canvas);
+
+    const ctx = canvas.getContext('2d');
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const pitch = Math.max(14, Math.round(Math.min(w, h) / 42));
+    const cols = Math.ceil(w / pitch);
+    const rows = Math.ceil(h / pitch);
+    const offsetX = (w - cols * pitch) * 0.5 + pitch * 0.5;
+    const offsetY = (h - rows * pitch) * 0.5 + pitch * 0.5;
+    const dotR = pitch * 0.37;
+
+    const rasterCanvas = document.createElement('canvas');
+    rasterCanvas.width = cols;
+    rasterCanvas.height = rows;
+    const rCtx = rasterCanvas.getContext('2d', { willReadFrequently: true });
+
+    const totalCells = cols * rows;
+    const coreGrid = new Float32Array(totalCells);
+    const tmpBlur = new Float32Array(totalCells);
+    const haloGrid = new Float32Array(totalCells);
+
+    const palettes = {
+        3: { core: [255, 242, 251], rim: [255, 107, 230], halo: [128, 38, 240] },
+        2: { core: [255, 251, 235], rim: [255, 212, 38], halo: [255, 136, 20] },
+        1: { core: [236, 255, 248], rim: [46, 229, 157], halo: [0, 212, 180] }
     };
 
-    showNum(count, '#ffd426');
-    count--;
+    let activeDigit = 3;
+    let digitShownAt = performance.now();
+    let exitStartAt = 0;
 
+    function rasterizeDigit(num) {
+        rCtx.clearRect(0, 0, cols, rows);
+        rCtx.fillStyle = '#ffffff';
+        rCtx.textAlign = 'center';
+        rCtx.textBaseline = 'middle';
+        const fontPx = Math.max(8, Math.round(rows * 0.62));
+        rCtx.font = `700 ${fontPx}px 'Fredoka', 'Rajdhani', sans-serif`;
+        rCtx.fillText(String(num), cols * 0.5, rows * 0.52);
+
+        const img = rCtx.getImageData(0, 0, cols, rows).data;
+        for (let i = 0; i < totalCells; i++) {
+            coreGrid[i] = img[i * 4 + 3] / 255;
+        }
+
+        // 2-pass separable glow halo (radius 2) for authentic LED bleed
+        for (let y = 0; y < rows; y++) {
+            const rowOff = y * cols;
+            for (let x = 0; x < cols; x++) {
+                let sum = 0, wSum = 0;
+                for (let dx = -2; dx <= 2; dx++) {
+                    const nx = x + dx;
+                    if (nx >= 0 && nx < cols) {
+                        const weight = 3 - Math.abs(dx);
+                        sum += coreGrid[rowOff + nx] * weight;
+                        wSum += weight;
+                    }
+                }
+                tmpBlur[rowOff + x] = wSum ? sum / wSum : 0;
+            }
+        }
+        for (let y = 0; y < rows; y++) {
+            const rowOff = y * cols;
+            for (let x = 0; x < cols; x++) {
+                let sum = 0, wSum = 0;
+                for (let dy = -2; dy <= 2; dy++) {
+                    const ny = y + dy;
+                    if (ny >= 0 && ny < rows) {
+                        const weight = 3 - Math.abs(dy);
+                        sum += tmpBlur[ny * cols + x] * weight;
+                        wSum += weight;
+                    }
+                }
+                haloGrid[rowOff + x] = wSum ? sum / wSum : 0;
+            }
+        }
+    }
+
+    rasterizeDigit(3);
+
+    const cxMid = w * 0.5;
+    const cyMid = h * 0.5;
+    const maxDist = Math.hypot(cxMid, cyMid);
+
+    function drawFrame(now) {
+        if (!canvas.isConnected || cd.style.display === 'none') {
+            countdownAnimId = null;
+            return;
+        }
+
+        const exitProgress = exitStartAt ? Math.min(1, (now - exitStartAt) / 360) : 0;
+        const popAge = Math.min(1, (now - digitShownAt) / 160);
+        const pulse = 1.0 + (1.0 - popAge) * 0.14;
+        const pal = palettes[activeDigit] || palettes[3];
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Semi-opaque LED panel backdrop
+        const bgAlpha = 0.58 * (1 - exitProgress);
+        ctx.fillStyle = `rgba(5, 8, 22, ${bgAlpha.toFixed(3)})`;
+        ctx.fillRect(0, 0, w, h);
+
+        // Base unlit LED matrix dots
+        const unlitAlpha = 0.44 * (1 - exitProgress);
+        ctx.fillStyle = `rgba(22, 28, 68, ${unlitAlpha.toFixed(3)})`;
+        ctx.beginPath();
+        for (let y = 0; y < rows; y++) {
+            const py = offsetY + y * pitch;
+            for (let x = 0; x < cols; x++) {
+                const px = offsetX + x * pitch;
+                ctx.moveTo(px + dotR, py);
+                ctx.arc(px, py, dotR, 0, Math.PI * 2);
+            }
+        }
+        ctx.fill();
+
+        // Lit digit LEDs + halo bleed
+        const shockR = exitProgress * maxDist * 1.15;
+        for (let y = 0; y < rows; y++) {
+            const py = offsetY + y * pitch;
+            const rowOff = y * cols;
+            for (let x = 0; x < cols; x++) {
+                const idx = rowOff + x;
+                const core = coreGrid[idx];
+                const halo = haloGrid[idx];
+                if (core < 0.04 && halo < 0.03) continue;
+
+                const px = offsetX + x * pitch;
+                if (exitProgress > 0) {
+                    const dist = Math.hypot(px - cxMid, py - cyMid);
+                    if (dist < shockR) continue;
+                }
+
+                if (core > 0.28) {
+                    const mix = Math.min(1, (core - 0.28) / 0.65);
+                    const r = Math.round(pal.rim[0] + (pal.core[0] - pal.rim[0]) * mix);
+                    const g = Math.round(pal.rim[1] + (pal.core[1] - pal.rim[1]) * mix);
+                    const b = Math.round(pal.rim[2] + (pal.core[2] - pal.rim[2]) * mix);
+                    const a = Math.min(1, (0.85 + 0.15 * mix) * (1 - exitProgress));
+                    ctx.fillStyle = `rgba(${r},${g},${b},${a.toFixed(3)})`;
+                    ctx.beginPath();
+                    ctx.arc(px, py, dotR * Math.min(1.12, pulse), 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    const glow = Math.min(1, halo * 2.1);
+                    const a = glow * 0.85 * (1 - exitProgress);
+                    if (a < 0.02) continue;
+                    ctx.fillStyle = `rgba(${pal.halo[0]},${pal.halo[1]},${pal.halo[2]},${a.toFixed(3)})`;
+                    ctx.beginPath();
+                    ctx.arc(px, py, dotR * (0.82 + glow * 0.18), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        if (exitProgress >= 1) {
+            cd.innerHTML = '';
+            cd.style.display = 'none';
+            cd.style.opacity = '1';
+            cd.style.transform = 'scale(1)';
+            cd.style.transition = '';
+            countdownAnimId = null;
+            return;
+        }
+
+        countdownAnimId = requestAnimationFrame(drawFrame);
+    }
+
+    countdownAnimId = requestAnimationFrame(drawFrame);
+
+    let count = 2;
     countdownTimerId = setInterval(() => {
         if (count > 0) {
-            showNum(count, count === 1 ? '#2ee59d' : '#ffd426');
+            activeDigit = count;
+            digitShownAt = performance.now();
+            rasterizeDigit(count);
             count--;
         } else {
             clearInterval(countdownTimerId);
             countdownTimerId = null;
-            cd.innerHTML = "";
-            cd.style.display = 'none';
 
             setRaceState(RACE_STATE.RACING);
             raceAudio.playQuackChorus();
             startRaceAudio();
+
+            exitStartAt = performance.now();
+            cd.style.transition = 'opacity 0.34s ease-out, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+            cd.style.opacity = '0';
+            cd.style.transform = 'scale(1.06)';
         }
     }, 1000);
 }
@@ -2803,6 +3051,18 @@ document.getElementById('restart-btn').addEventListener('click', () => {
     if (countdownTimerId) {
         clearInterval(countdownTimerId);
         countdownTimerId = null;
+    }
+    if (countdownAnimId) {
+        cancelAnimationFrame(countdownAnimId);
+        countdownAnimId = null;
+    }
+    const cdOverlay = document.getElementById('countdown-overlay');
+    if (cdOverlay) {
+        cdOverlay.innerHTML = '';
+        cdOverlay.style.display = 'none';
+        cdOverlay.style.opacity = '1';
+        cdOverlay.style.transform = 'scale(1)';
+        cdOverlay.style.transition = '';
     }
     if (fadeInterval) {
         clearInterval(fadeInterval);

@@ -1292,6 +1292,13 @@
             const stalkAltMat = new THREE.MeshStandardMaterial({ color: 0x3f9642, roughness: 0.78, envMapIntensity: 0.25 });
             const cattailMat = new THREE.MeshStandardMaterial({ color: 0x4e2710, roughness: 0.92, envMapIntensity: 0.25 });
 
+            const lowerStalkGeo = new THREE.CylinderGeometry(0.14, 0.24, 1, 5);
+            lowerStalkGeo.translate(0, 0.5, 0);
+            const upperStalkGeo = new THREE.CylinderGeometry(0.06, 0.14, 1, 5);
+            upperStalkGeo.translate(0, 0.5, 0);
+            const headGeo = new THREE.CylinderGeometry(0.32, 0.32, 1.8, 7);
+            const tipGeo = new THREE.ConeGeometry(0.08, 0.75, 5);
+
             const rng = createSeededRandom(4422);
             const stalkPivots = [];
 
@@ -1300,6 +1307,8 @@
                 const dist = Math.pow(rng(), 0.65) * 3.8;
                 const ang = rng() * Math.PI * 2;
                 const h = isCattail ? (6.4 + rng() * 2.4) : (4.8 + rng() * 3.0);
+                const lowerH = h * 0.48;
+                const upperH = h * 0.52;
 
                 const pivot = new THREE.Group();
                 pivot.position.set(Math.cos(ang) * dist, -0.3, Math.sin(ang) * dist);
@@ -1307,29 +1316,56 @@
                 const baseLeanZ = (rng() - 0.5) * 0.26;
                 pivot.rotation.set(baseLeanX, 0, baseLeanZ);
 
-                const stalkGeo = new THREE.CylinderGeometry(0.09, 0.24, h, 5);
-                stalkGeo.translate(0, h / 2, 0);
-                const stalk = new THREE.Mesh(stalkGeo, (i % 2 === 0) ? stalkMat : stalkAltMat);
-                stalk.castShadow = false;
-                pivot.add(stalk);
+                const mat = (i % 2 === 0) ? stalkMat : stalkAltMat;
+                const lowerStalk = new THREE.Mesh(lowerStalkGeo, mat);
+                lowerStalk.scale.y = lowerH;
+                lowerStalk.castShadow = false;
+                pivot.add(lowerStalk);
+
+                const upperPivot = new THREE.Group();
+                upperPivot.name = 'upperPivot';
+                upperPivot.position.y = lowerH;
+                const upperBaseX = baseLeanX * 0.55;
+                const upperBaseZ = baseLeanZ * 0.55;
+                upperPivot.rotation.set(upperBaseX, 0, upperBaseZ);
+                pivot.add(upperPivot);
+
+                const upperStalk = new THREE.Mesh(upperStalkGeo, mat);
+                upperStalk.scale.y = upperH;
+                upperStalk.castShadow = false;
+                upperPivot.add(upperStalk);
 
                 if (isCattail) {
-                    const headGeo = new THREE.CylinderGeometry(0.32, 0.32, 1.8, 7);
                     const head = new THREE.Mesh(headGeo, cattailMat);
-                    head.position.y = h - 1.15;
-                    pivot.add(head);
+                    head.position.y = upperH - 1.15;
+                    upperPivot.add(head);
 
-                    const tipGeo = new THREE.ConeGeometry(0.08, 0.75, 5);
                     const tip = new THREE.Mesh(tipGeo, stalkMat);
-                    tip.position.y = h + 0.32;
-                    pivot.add(tip);
+                    tip.position.y = upperH + 0.32;
+                    upperPivot.add(tip);
                 }
 
                 root.add(pivot);
                 stalkPivots.push({
                     pivot,
+                    upperPivot,
+                    height: h,
+                    isCattail,
+                    stiffness: isCattail ? (22 + rng() * 6) : (30 + rng() * 10),
+                    damping: 3.8 + rng() * 1.2,
                     baseLeanX,
                     baseLeanZ,
+                    upperBaseX,
+                    upperBaseZ,
+                    targetX: 0,
+                    targetZ: 0,
+                    curX: 0,
+                    curZ: 0,
+                    velX: 0,
+                    velZ: 0,
+                    impactDelay: 0,
+                    pendingVelX: 0,
+                    pendingVelZ: 0,
                     bendX: 0,
                     bendZ: 0,
                     phase: rng() * Math.PI * 2
@@ -1422,15 +1458,34 @@
 
         cloneReedCluster() {
             const clone = this.reedTemplate.clone(true);
+            const templateStalks = this.reedTemplate.userData.stalks || [];
             const stalks = [];
             clone.children.forEach((child, idx) => {
+                const tpl = templateStalks[idx];
+                const upperPivot = child.getObjectByName('upperPivot') || null;
                 stalks.push({
                     pivot: child,
-                    baseLeanX: child.rotation.x,
-                    baseLeanZ: child.rotation.z,
+                    upperPivot,
+                    height: tpl ? tpl.height : 6.0,
+                    isCattail: tpl ? tpl.isCattail : false,
+                    stiffness: tpl ? tpl.stiffness : 28,
+                    damping: tpl ? tpl.damping : 4.2,
+                    baseLeanX: tpl ? tpl.baseLeanX : child.rotation.x,
+                    baseLeanZ: tpl ? tpl.baseLeanZ : child.rotation.z,
+                    upperBaseX: tpl ? tpl.upperBaseX : (child.rotation.x * 0.55),
+                    upperBaseZ: tpl ? tpl.upperBaseZ : (child.rotation.z * 0.55),
+                    targetX: 0,
+                    targetZ: 0,
+                    curX: 0,
+                    curZ: 0,
+                    velX: 0,
+                    velZ: 0,
+                    impactDelay: 0,
+                    pendingVelX: 0,
+                    pendingVelZ: 0,
                     bendX: 0,
                     bendZ: 0,
-                    phase: idx * 0.55
+                    phase: tpl ? tpl.phase : idx * 0.55
                 });
             });
             clone.userData.stalks = stalks;
