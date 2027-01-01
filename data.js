@@ -37,7 +37,7 @@ const COLORS = [
     0xF0F136, // 2: Yellow Duck
     0x50C878, // 3: Green Duck
     0x00A8FF, // 4: Blue Duck
-    0x9C27B0, // 5: Purple Duck
+    0x884BE3, // 5: Purple Duck
     0x607D8B, // 6: Grey Duck
     0xF3F5F7  // 7: White Duck
 ];
